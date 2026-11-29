@@ -81,12 +81,12 @@ describe("createGeminiProvider", () => {
 
     await expect(provider.generateText({ prompt: "Hello" })).resolves.toEqual({
       text: "Backup text",
-      model: "gemini-3.8-flash",
+      model: "gemini-3.5-flash-lite",
     });
     expect(generateContent).toHaveBeenNthCalledWith(
       3,
       expect.objectContaining({
-        model: "gemini-3.8-flash",
+        model: "gemini-3.5-flash-lite",
       }),
     );
   });

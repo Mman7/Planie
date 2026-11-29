@@ -1,0 +1,389 @@
+import { z } from "zod";
+import { Priority, ProjectStatus, TaskStatus } from "@repo/shared";
+import type { Database } from "@repo/database";
+import {
+  ConfigurationError,
+  ConflictError,
+  NotFoundError,
+  ProviderAuthenticationError,
+  ProviderRequestError,
+  RateLimitError,
+} from "../../../lib/errors";
+import { AIProviderError, type AIProvider } from "../types/ai.types";
+import {
+  transformedProjectGeminiSchema,
+  transformedProjectSchema,
+  type TransformedProject,
+} from "../schemas/project-ai.schema";
+import {
+  buildProjectTransformationPrompt,
+  DEFAULT_CONSTRAINTS,
+} from "../prompts/project-transformation.prompt";
+import { createProjectAiRepository } from "../repositories/project-ai.repository";
+import { validateTransformedProject } from "./project-ai.validation";
+import { createProjectContext, type AIProjectContext } from "./project-context.service";
+
+const PROPOSAL_TTL_MS = 15 * 60 * 1000;
+const NOT_FOUND = "Project not found";
+type Repository = ReturnType<typeof createProjectAiRepository>;
+
+function allowsDeletion(instruction: string): boolean {
+  return /\b(delete|remove|discard|merge|combine|split)\b/i.test(instruction);
+}
+
+function mapAiProviderError(error: unknown): never {
+  if (!(error instanceof AIProviderError)) throw error;
+  if (error.code === "CONFIGURATION")
+    throw new ConfigurationError("AI_NOT_CONFIGURED", "The AI service is not configured");
+  if (error.code === "AUTHENTICATION") throw new ProviderAuthenticationError();
+  if (error.code === "RATE_LIMITED") throw new RateLimitError();
+  if (error.code === "TIMEOUT")
+    throw new ProviderRequestError("AI_PROVIDER_TIMEOUT", "The AI provider request timed out", 504);
+  if (error.code === "INVALID_OUTPUT")
+    throw new ProviderRequestError("AI_INVALID_OUTPUT", "The AI returned an invalid proposal");
+  // throw new ProviderRequestError("AI_SERVICE_UNAVAILABLE", "The AI service is unavailable", 503);
+  throw new ProviderRequestError("AI_SERVICE_UNAVAILABLE", error.message, 503);
+}
+
+function contextFrom(
+  record: NonNullable<Awaited<ReturnType<Repository["load"]>>>,
+): AIProjectContext {
+  const dependencies = new Map<string, string[]>();
+  for (const item of record.dependencies)
+    dependencies.set(item.taskId, [...(dependencies.get(item.taskId) ?? []), item.dependsOnTaskId]);
+  return createProjectContext({
+    project: {
+      name: record.project.name,
+      description: record.project.description,
+      status: z.enum(ProjectStatus).parse(record.project.status),
+      priority: z.enum(Priority).parse(record.project.priority),
+      startDate: record.project.startDate,
+      dueDate: record.project.dueDate,
+      color: record.project.color,
+      icon: record.project.icon,
+    },
+    phases: record.phases
+      .map((phase) => ({
+        id: phase.id,
+        name: phase.name,
+        description: phase.description,
+        startDate: phase.startDate,
+        dueDate: phase.endDate,
+        position: phase.position,
+        isOnHold: phase.isOnHold,
+      }))
+      .sort((left, right) => left.id.localeCompare(right.id)),
+    tasks: record.tasks
+      .map((task) => ({
+        id: task.id,
+        phaseId: task.phaseId,
+        title: task.title,
+        description: task.description,
+        status: z.enum(TaskStatus).parse(task.status),
+        priority: z.enum(Priority).parse(task.priority),
+        estimatedMinutes: task.estimatedMinutes,
+        startDate: task.startDate,
+        dueDate: task.dueDate,
+        dependencies: (dependencies.get(task.id) ?? []).sort(),
+      }))
+      .sort((left, right) => left.id.localeCompare(right.id)),
+  });
+}
+
+function snapshot(context: AIProjectContext): string {
+  return JSON.stringify(context);
+}
+
+function updatedTask(
+  task: TransformedProject["tasks"][number],
+  original: AIProjectContext["tasks"][number],
+) {
+  const fields = [
+    ["title", task.title, original.title],
+    ["description", task.description, original.description],
+    ["priority", task.priority, original.priority],
+    ["status", task.status, original.status],
+    ["estimatedMinutes", task.estimatedMinutes, original.estimatedMinutes],
+    ["phaseId", task.phaseId, original.phaseId],
+    ["startDate", task.startDate, original.startDate],
+    ["dueDate", task.dueDate, original.dueDate],
+    ["dependencies", task.dependencies, original.dependencies],
+  ]
+    .filter(([, next, previous]) => JSON.stringify(next) !== JSON.stringify(previous))
+    .map(([field]) => field);
+  return fields.length ? { type: "task", id: task.id, title: task.title, fields } : undefined;
+}
+
+function changeSummary(original: AIProjectContext, proposal: TransformedProject) {
+  const oldTasks = new Map(original.tasks.map((task) => [task.id, task]));
+  const oldPhases = new Map(original.phases.map((phase) => [phase.id, phase]));
+  const added = [
+    ...proposal.phases
+      .filter((phase) => phase.id === null)
+      .map((phase) => ({ type: "phase", name: phase.name })),
+    ...proposal.tasks
+      .filter((task) => task.id === null)
+      .map((task) => ({ type: "task", title: task.title })),
+  ];
+  const updated = proposal.tasks.flatMap((task) => {
+    if (!task.id) return [];
+    const old = oldTasks.get(task.id);
+    if (!old) return [];
+    const change = updatedTask(task, old);
+    return change ? [change] : [];
+  });
+  for (const phase of proposal.phases) {
+    if (!phase.id) continue;
+    const old = oldPhases.get(phase.id);
+    if (!old) continue;
+    const fields: string[] = [];
+    if (phase.name !== old.name) fields.push("name");
+    if (phase.description !== old.description) fields.push("description");
+    if (fields.length) updated.push({ type: "phase", id: phase.id, title: phase.name, fields });
+  }
+  const oldIds = new Set([...oldPhases.keys(), ...oldTasks.keys()]);
+  const nextIds = new Set([
+    ...proposal.phases.flatMap((phase) => (phase.id ? [phase.id] : [])),
+    ...proposal.tasks.flatMap((task) => (task.id ? [task.id] : [])),
+  ]);
+  return { added, updated, removed: [...oldIds].filter((id) => !nextIds.has(id)) };
+}
+
+interface TransformationChange {
+  type: string;
+  entityId: string | null;
+  entityName: string;
+  field: string;
+  before: unknown;
+  after: unknown;
+}
+
+function compareFields(
+  changes: TransformationChange[],
+  input: {
+    type: string;
+    entityId: string | null;
+    entityName: string;
+    before: Record<string, unknown>;
+    after: Record<string, unknown>;
+    fields: string[];
+  },
+) {
+  for (const field of input.fields) {
+    if (JSON.stringify(input.before[field]) !== JSON.stringify(input.after[field]))
+      changes.push({
+        type: input.type,
+        entityId: input.entityId,
+        entityName: input.entityName,
+        field,
+        before: input.before[field],
+        after: input.after[field],
+      });
+  }
+}
+
+function fieldChanges(
+  original: AIProjectContext,
+  proposal: TransformedProject,
+): TransformationChange[] {
+  const changes: TransformationChange[] = [];
+  compareFields(changes, {
+    type: "PROJECT_UPDATED",
+    entityId: null,
+    entityName: proposal.name,
+    before: original.project,
+    after: proposal,
+    fields: ["name", "description", "status", "priority", "startDate", "dueDate", "color", "icon"],
+  });
+  appendPhaseChanges(changes, original.phases, proposal.phases);
+  appendTaskChanges(changes, original.tasks, proposal.tasks);
+  return changes;
+}
+
+function appendPhaseChanges(
+  changes: TransformationChange[],
+  original: AIProjectContext["phases"],
+  proposed: TransformedProject["phases"],
+) {
+  const oldPhases = new Map(original.map((phase) => [phase.id, phase]));
+  for (const phase of proposed) {
+    const old = phase.id ? oldPhases.get(phase.id) : undefined;
+    if (old)
+      compareFields(changes, {
+        type: "PHASE_UPDATED",
+        entityId: phase.id,
+        entityName: phase.name,
+        before: old,
+        after: phase,
+        fields: ["name", "description", "startDate", "dueDate", "position", "isOnHold"],
+      });
+    else
+      changes.push({
+        type: "PHASE_ADDED",
+        entityId: null,
+        entityName: phase.name,
+        field: "entity",
+        before: null,
+        after: phase,
+      });
+  }
+  for (const phase of original) {
+    if (!proposed.some((item) => item.id === phase.id))
+      changes.push({
+        type: "PHASE_DELETED",
+        entityId: phase.id,
+        entityName: phase.name,
+        field: "entity",
+        before: phase,
+        after: null,
+      });
+  }
+}
+
+function appendTaskChanges(
+  changes: TransformationChange[],
+  original: AIProjectContext["tasks"],
+  proposed: TransformedProject["tasks"],
+) {
+  const oldTasks = new Map(original.map((task) => [task.id, task]));
+  for (const task of proposed) {
+    const old = task.id ? oldTasks.get(task.id) : undefined;
+    if (old)
+      compareFields(changes, {
+        type: "TASK_UPDATED",
+        entityId: task.id,
+        entityName: task.title,
+        before: old,
+        after: task,
+        fields: [
+          "title",
+          "description",
+          "status",
+          "priority",
+          "estimatedMinutes",
+          "startDate",
+          "dueDate",
+          "phaseId",
+          "dependencies",
+        ],
+      });
+    else
+      changes.push({
+        type: "TASK_ADDED",
+        entityId: null,
+        entityName: task.title,
+        field: "entity",
+        before: null,
+        after: task,
+      });
+  }
+  for (const task of original) {
+    if (!proposed.some((item) => item.id === task.id))
+      changes.push({
+        type: "TASK_DELETED",
+        entityId: task.id,
+        entityName: task.title,
+        field: "entity",
+        before: task,
+        after: null,
+      });
+  }
+}
+
+export function createProjectAiService(database: Database, provider: AIProvider) {
+  const repository = createProjectAiRepository(database);
+  return {
+    async generate(ownerId: string, projectId: string, instruction: string, includeDebug = false) {
+      const startedAt = Date.now();
+      const record = await repository.load(ownerId, projectId);
+      if (!record) throw new NotFoundError("PROJECT_NOT_FOUND", NOT_FOUND);
+      const original = contextFrom(record);
+      const result = await provider
+        .generateStructuredOutput({
+          prompt: buildProjectTransformationPrompt(original, instruction),
+          schema: transformedProjectGeminiSchema,
+          parse: (value) => transformedProjectSchema.parse(value).project,
+        })
+        .catch(mapAiProviderError);
+      validateTransformedProject(original, result, { allowDeletions: allowsDeletion(instruction) });
+      const proposalId = crypto.randomUUID();
+      await repository.saveProposal({
+        id: proposalId,
+        ownerId,
+        projectId,
+        originalSnapshot: snapshot(original),
+        proposal: result,
+        expiresAt: Date.now() + PROPOSAL_TTL_MS,
+      });
+      return {
+        proposalId,
+        originalProject: original,
+        proposedProject: { project: result },
+        changes: changeSummary(original, result),
+        fieldChanges: fieldChanges(original, result),
+        ...(includeDebug
+          ? {
+              debug: {
+                provider: "Gemini",
+                model: undefined,
+                durationMs: Date.now() - startedAt,
+                generatedAt: new Date().toISOString(),
+                responseStatus: "success",
+                stages: {
+                  projectContext: original,
+                  userInstruction: instruction,
+                  constraints: DEFAULT_CONSTRAINTS,
+                  rawProviderResponse: null,
+                  parsedStructuredJson: result,
+                  zodValidation: "passed",
+                  domainValidation: "passed",
+                  finalProposedProject: result,
+                },
+              },
+            }
+          : {}),
+        expiresAt: new Date(Date.now() + PROPOSAL_TTL_MS).toISOString(),
+      };
+    },
+    async confirm(ownerId: string, projectId: string, proposalId: string) {
+      const proposalRecord = await repository.findProposal(ownerId, projectId, proposalId);
+      if (!proposalRecord)
+        throw new NotFoundError("PROPOSAL_NOT_FOUND", "Proposal not found or expired");
+      if (proposalRecord.expiresAt < Date.now())
+        throw new ConflictError(
+          "PROPOSAL_EXPIRED",
+          "Proposal has expired; generate a new proposal",
+        );
+      const current = await repository.load(ownerId, projectId);
+      if (!current) throw new NotFoundError("PROJECT_NOT_FOUND", NOT_FOUND);
+      const original = contextFrom(current);
+      if (snapshot(original) !== proposalRecord.originalSnapshot)
+        throw new ConflictError(
+          "STALE_PROPOSAL",
+          "Project changed after this proposal was generated",
+        );
+      const proposed = transformedProjectSchema.parse({
+        project: JSON.parse(proposalRecord.proposal) as unknown,
+      }).project;
+      validateTransformedProject(original, proposed, { allowDeletions: true });
+      const taskIds = new Map(
+        proposed.tasks
+          .filter((task) => task.id === null)
+          .map((task) => [task.ref ?? "", crypto.randomUUID()]),
+      );
+      const phaseIds = new Map(
+        proposed.phases
+          .filter((phase) => phase.id === null)
+          .map((phase) => [phase.ref ?? "", crypto.randomUUID()]),
+      );
+      await repository.apply({ proposalId, projectId, proposal: proposed, taskIds, phaseIds });
+      return repository.load(ownerId, projectId);
+    },
+    async reject(ownerId: string, projectId: string, proposalId: string) {
+      const proposal = await repository.findProposal(ownerId, projectId, proposalId);
+      if (!proposal) throw new NotFoundError("PROPOSAL_NOT_FOUND", "Proposal not found or expired");
+      await repository.rejectProposal(ownerId, projectId, proposalId);
+      return { rejected: true };
+    },
+  };
+}

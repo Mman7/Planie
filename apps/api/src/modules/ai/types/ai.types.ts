@@ -31,3 +31,26 @@ export type GeminiGenerateContent = (
 export interface GeminiProvider {
   generateText(input: TextGenerationInput): Promise<TextGenerationResult>;
 }
+
+export interface AIProvider {
+  generateStructuredOutput<T>(input: {
+    prompt: string;
+    schema: Record<string, unknown>;
+    parse: (value: unknown) => T;
+  }): Promise<T>;
+}
+
+export type AIProviderErrorCode =
+  | "CONFIGURATION"
+  | "AUTHENTICATION"
+  | "RATE_LIMITED"
+  | "TIMEOUT"
+  | "INVALID_OUTPUT"
+  | "UNAVAILABLE";
+
+export class AIProviderError extends Error {
+  public constructor(public readonly code: AIProviderErrorCode) {
+    super("AI provider request failed");
+    this.name = "AIProviderError";
+  }
+}

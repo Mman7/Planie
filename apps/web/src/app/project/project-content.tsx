@@ -27,8 +27,10 @@ export function ProjectContent() {
     removeTask,
     addTaskDependency,
     removeTaskDependency,
+    refreshProjects,
   } = usePlannerLayout();
   const projectId = searchParams.get("id");
+  const taskId = searchParams.get("task");
 
   useEffect(() => {
     if (projectId) {
@@ -39,6 +41,7 @@ export function ProjectContent() {
   return (
     <ProjectView
       project={project}
+      highlightedTaskId={taskId}
       projects={projects}
       currentUser={user}
       tab={projectTab}
@@ -61,6 +64,7 @@ export function ProjectContent() {
       onAssistant={() => {
         router.push("/assistant");
       }}
+      onRefresh={refreshProjects}
     />
   );
 }

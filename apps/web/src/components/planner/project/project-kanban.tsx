@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { AlertTriangle, CalendarDays, GripVertical, Plus } from "lucide-react";
 import { isTaskBlocked } from "@repo/scheduling-engine";
 import { Priority, TaskStatus } from "@repo/shared";
@@ -18,7 +18,7 @@ import {
 } from "@/components/reui/kanban";
 import type { CurrentUser } from "@/lib/auth";
 import type { Project, Task, UpdateTaskPayload } from "@/lib/planner-types";
-import { cn, priorityLabels, statusClasses } from "../view-common";
+import { cn, priorityLabels } from "../view-common";
 
 const columns = [
   { value: TaskStatus.Todo, label: "To do", accent: "border-t-[#a9acb8]" },
@@ -94,6 +94,8 @@ export function ProjectKanban({
   tasks,
   currentUser,
   onSelectTask,
+  highlightedTaskId,
+  highlightRequest,
   onAddTask,
   onUpdateTask,
 }: {
@@ -101,6 +103,8 @@ export function ProjectKanban({
   tasks: Task[];
   currentUser: CurrentUser | null;
   onSelectTask: (task: Task) => void;
+  highlightedTaskId: string | null;
+  highlightRequest: number;
   onAddTask: (status: TaskStatus) => void;
   onUpdateTask: (task: Task, input: UpdateTaskPayload) => Promise<void>;
 }) {
@@ -111,6 +115,18 @@ export function ProjectKanban({
   });
   const derivedColumns = useMemo(() => getColumns(tasks, filters), [tasks, filters]);
   const [board, setBoard] = useState<KanbanColumns>(derivedColumns);
+  const [expiredHighlightKey, setExpiredHighlightKey] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!highlightedTaskId) return;
+    const highlightKey = highlightedTaskId.concat(":", highlightRequest.toString());
+    const timeoutId = window.setTimeout(() => {
+      setExpiredHighlightKey(highlightKey);
+    }, 1000);
+    return () => {
+      window.clearTimeout(timeoutId);
+    };
+  }, [highlightRequest, highlightedTaskId]);
 
   return (
     <section className="space-y-4" aria-label={`${project.name} task board`}>
@@ -168,6 +184,11 @@ export function ProjectKanban({
                     project={project}
                     allTasks={tasks}
                     currentUser={currentUser}
+                    isHighlighted={
+                      highlightedTaskId === task.id &&
+                      expiredHighlightKey !==
+                        highlightedTaskId.concat(":", highlightRequest.toString())
+                    }
                     onSelect={onSelectTask}
                   />
                 ))}
@@ -189,6 +210,7 @@ export function ProjectKanban({
                 project={project}
                 allTasks={tasks}
                 currentUser={currentUser}
+                isHighlighted={false}
                 onSelect={noop}
               />
             ) : null;
@@ -262,12 +284,14 @@ function KanbanTaskCard({
   project,
   allTasks,
   currentUser,
+  isHighlighted,
   onSelect,
 }: {
   task: Task;
   project: Project;
   allTasks: Task[];
   currentUser: CurrentUser | null;
+  isHighlighted: boolean;
   onSelect: (task: Task) => void;
 }) {
   const phaseName = project.phases.find((phase) => phase.id === task.phaseId)?.name;
@@ -283,6 +307,7 @@ function KanbanTaskCard({
       <article
         className={cn(
           "group rounded-md border border-[#e2e4ec] bg-white p-3 shadow-sm outline-none transition hover:border-[#c9c1ef] hover:shadow-md focus-within:ring-2 focus-within:ring-[#7663c8]/25",
+          isHighlighted && "border-[#7663c8] bg-[#f0edfa] ring-2 ring-[#7663c8]/40",
           task.status === TaskStatus.Completed && "opacity-75",
           task.status === TaskStatus.Cancelled && "opacity-60",
         )}
@@ -314,6 +339,9 @@ function KanbanTaskCard({
             {task.name}
           </h3>
         </div>
+        {task.description?.trim() && (
+          <p className="mt-2 line-clamp-3 text-xs leading-5 text-[#77788a]">{task.description}</p>
+        )}
         <TaskCardBadges task={task} blocked={blocked} />
         <TaskCardSchedule
           phaseName={phaseName}
@@ -330,7 +358,17 @@ function KanbanTaskCard({
 function TaskCardBadges({ task, blocked }: { task: Task; blocked: boolean }) {
   return (
     <div className="mt-3 flex flex-wrap gap-1.5">
-      <Badge className={statusClasses[task.priority]}>{priorityLabels[task.priority]}</Badge>
+      <Badge
+        className={cn(
+          "border",
+          task.priority === Priority.Low && "border-emerald-200 bg-emerald-50 text-emerald-700",
+          task.priority === Priority.Medium && "border-amber-200 bg-amber-50 text-amber-700",
+          task.priority === Priority.High && "border-red-200 bg-red-50 text-red-700",
+          task.priority === Priority.Urgent && "border-rose-300 bg-rose-100 text-rose-800",
+        )}
+      >
+        {priorityLabels[task.priority]}
+      </Badge>
       {blocked && (
         <Badge className="bg-[#fbf2df] text-[#a7803d]">
           <AlertTriangle size={12} /> Blocked

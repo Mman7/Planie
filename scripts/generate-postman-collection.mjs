@@ -14,6 +14,10 @@ const routeSources = [
     file: "apps/api/src/modules/planning/planning.routes.ts",
     prefix: projectsApiPrefix,
   },
+  {
+    file: "apps/api/src/modules/ai/routes/ai-playground.routes.ts",
+    prefix: "/api/ai",
+  },
 ];
 
 const methodNames = new Set(["get", "post", "patch", "delete"]);
@@ -80,6 +84,14 @@ function requestBody(path, method) {
   }
   if (method === "POST" && path === "/api/projects") {
     return { name: "New project", description: "Project description", priority: "MEDIUM" };
+  }
+  if (method === "POST" && path === "/api/ai/playground") {
+    return {
+      prompt: "Explain what a TypeScript interface is.",
+      systemInstruction: "Be concise.",
+      temperature: 0.7,
+      maxOutputTokens: 1024,
+    };
   }
   if (method === "POST" && path.endsWith("/phases")) {
     return { name: "Planning phase", position: 0 };

@@ -44,9 +44,14 @@ Then edit `apps/api/.dev.vars` and set a random `BETTER_AUTH_SECRET`:
 BETTER_AUTH_SECRET="replace-with-a-random-local-secret"
 BETTER_AUTH_URL="http://localhost:8787"
 CORS_ORIGIN="http://localhost:3000"
+GEMINI_API_KEY="your-gemini-api-key"
+# Optional; defaults to gemini-3.5-flash-lite
+GEMINI_MODEL="gemini-3.5-flash-lite"
 ```
 
 `.dev.vars` is for local development only and must not be committed to Git.
+For production, configure `GEMINI_API_KEY` with `wrangler secret put GEMINI_API_KEY`.
+Set the optional `GEMINI_MODEL` Worker variable in `apps/api/wrangler.jsonc` or the Cloudflare dashboard.
 
 ## Initialize the Local Database
 

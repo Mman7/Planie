@@ -1,4 +1,4 @@
-import { ArrowRight, Target } from "lucide-react";
+import { AlertTriangle, ArrowRight, CalendarClock, CircleDot, Target } from "lucide-react";
 import { TaskStatus } from "@repo/shared";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
@@ -66,6 +66,16 @@ export function ProjectOverview({
 }) {
   const allTasks = getAllProjectTasks(project);
   const completed = allTasks.filter((task) => task.status === TaskStatus.Completed).length;
+  const today = new Date().toISOString().slice(0, 10);
+  const overdueTasks = allTasks.filter(
+    (task) => task.status !== TaskStatus.Completed && task.dueDate && task.dueDate < today,
+  );
+  const activeTasks = allTasks.filter((task) => task.status === TaskStatus.InProgress).length;
+  const nextDueTask = allTasks
+    .filter((task) => task.status !== TaskStatus.Completed && task.dueDate && task.dueDate >= today)
+    .sort((left, right) => (left.dueDate ?? "").localeCompare(right.dueDate ?? ""))
+    .at(0);
+  const healthLabel = overdueTasks.length > 0 ? "Needs attention" : "Making good progress";
 
   const phaseStartDates = project.phases
     .map((phase) => phase.startDate)
@@ -89,7 +99,7 @@ export function ProjectOverview({
         <div className="flex items-center justify-between">
           <div>
             <p className="text-xs text-[#77788a]">Project health</p>
-            <p className="mt-1 text-xl font-semibold">Making good progress</p>
+            <p className="mt-1 text-xl font-semibold">{healthLabel}</p>
           </div>
           <Target className="text-[#7663c8]" />
         </div>
@@ -97,6 +107,29 @@ export function ProjectOverview({
         <div className="mt-3 flex justify-between text-xs text-[#77788a]">
           <span>{completed} tasks complete</span>
           <span>{project.progress}%</span>
+        </div>
+        <div className="mt-6 grid grid-cols-2 gap-4 border-t border-[#e2e4ec] pt-4 sm:grid-cols-4">
+          <HealthMetric
+            icon={<AlertTriangle className="size-4" />}
+            label="Overdue"
+            value={String(overdueTasks.length)}
+            tone={overdueTasks.length > 0 ? "warning" : "default"}
+          />
+          <HealthMetric
+            icon={<CircleDot className="size-4" />}
+            label="In progress"
+            value={String(activeTasks)}
+          />
+          <HealthMetric
+            icon={<Target className="size-4" />}
+            label="Remaining"
+            value={String(allTasks.length - completed)}
+          />
+          <HealthMetric
+            icon={<CalendarClock className="size-4" />}
+            label="Next due"
+            value={nextDueTask?.dueDate ? formatProjectDate(nextDueTask.dueDate) : "None"}
+          />
         </div>
         <Button variant="outline" className="mt-6" onClick={onTasks}>
           View tasks <ArrowRight />
@@ -121,6 +154,32 @@ export function ProjectOverview({
           </div>
         </div>
       </div>
+    </div>
+  );
+}
+
+function HealthMetric({
+  icon,
+  label,
+  value,
+  tone = "default",
+}: {
+  icon: React.ReactNode;
+  label: string;
+  value: string;
+  tone?: "default" | "warning";
+}) {
+  return (
+    <div className="min-w-0">
+      <div className="flex items-center gap-1.5 text-xs text-[#77788a]">
+        {icon}
+        <span className="truncate">{label}</span>
+      </div>
+      <p
+        className={`mt-1 truncate text-sm font-semibold ${tone === "warning" ? "text-amber-700" : "text-[#262638]"}`}
+      >
+        {value}
+      </p>
     </div>
   );
 }

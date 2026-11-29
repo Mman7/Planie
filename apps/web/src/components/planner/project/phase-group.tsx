@@ -12,7 +12,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { isTaskBlocked } from "@repo/scheduling-engine";
-import { TaskStatus, isTaskOutsidePhaseDates } from "@repo/shared";
+import { Priority, TaskStatus, isTaskOutsidePhaseDates } from "@repo/shared";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -397,7 +397,15 @@ export function TaskRow({
       >
         {taskStatusLabels[task.status]}
       </Badge>
-      <span className="hidden text-xs text-[#77788a] md:block">
+      <span
+        className={cn(
+          "hidden rounded-md border px-2 py-0.5 text-xs md:inline-flex md:items-center md:justify-center",
+          task.priority === Priority.Low && "border-emerald-200 bg-emerald-50 text-emerald-700",
+          task.priority === Priority.Medium && "border-amber-200 bg-amber-50 text-amber-700",
+          task.priority === Priority.High && "border-red-200 bg-red-50 text-red-700",
+          task.priority === Priority.Urgent && "border-rose-300 bg-rose-100 text-rose-800",
+        )}
+      >
         {priorityLabels[task.priority]}
       </span>
       <span className="hidden text-right text-xs text-[#77788a] md:block">

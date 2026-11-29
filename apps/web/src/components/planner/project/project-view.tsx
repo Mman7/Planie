@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Check, Copy, Plus, Sparkles, Trash2 } from "lucide-react";
 import { TaskStatus } from "@repo/shared";
 import { Button } from "@/components/ui/button";
@@ -25,9 +25,11 @@ import { TaskContent } from "./project-task";
 import { TaskDetailsDialog } from "./task-details-dialog";
 import { Timeline } from "./project-timeline";
 import { ProjectKanban } from "./project-kanban";
+import { ProjectTransformationDialog } from "./project-transformation-dialog";
 
 export function ProjectView({
   project,
+  highlightedTaskId: requestedTaskId,
   projects,
   currentUser,
   tab,
@@ -45,8 +47,10 @@ export function ProjectView({
   onAddDependency,
   onRemoveDependency,
   onAssistant,
+  onRefresh,
 }: {
   project: Project;
+  highlightedTaskId: string | null;
   projects: Project[];
   currentUser: CurrentUser | null;
   tab: ProjectTab;
@@ -64,10 +68,24 @@ export function ProjectView({
   onAddDependency: (taskId: string, dependsOnTaskId: string) => Promise<void>;
   onRemoveDependency: (taskId: string, dependsOnTaskId: string) => Promise<void>;
   onAssistant: () => void;
+  onRefresh: () => Promise<void>;
 }) {
-  const [createTaskContext, setCreateTaskContext] = useState({ open: false, phaseId: null as string | null, status: TaskStatus.Todo });
-  const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null); const allTasks = getAllProjectTasks(project);
-  const selectedTask = allTasks.find((item) => item.id === selectedTaskId) ?? null; const openCreateTask = (phaseId: string | null, status = TaskStatus.Todo) => {
+  const [createTaskContext, setCreateTaskContext] = useState({
+    open: false,
+    phaseId: null as string | null,
+    status: TaskStatus.Todo,
+  });
+  const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
+  const [highlightedTaskId, setHighlightedTaskId] = useState<string | null>(requestedTaskId);
+  const [highlightRequest, setHighlightRequest] = useState(requestedTaskId ? 1 : 0);
+  const allTasks = getAllProjectTasks(project);
+  const selectedTask = allTasks.find((item) => item.id === selectedTaskId) ?? null;
+
+  useEffect(() => {
+    if (requestedTaskId) onTabChange("kanban");
+  }, [onTabChange, requestedTaskId]);
+
+  const openCreateTask = (phaseId: string | null, status = TaskStatus.Todo) => {
     setCreateTaskContext({ open: true, phaseId, status });
   };
 
@@ -78,6 +96,7 @@ export function ProjectView({
         tab={tab}
         onTabChange={onTabChange}
         onAssistant={onAssistant}
+        onRefresh={onRefresh}
         onAddPhase={onAddPhase}
         onDeleteProject={onDeleteProject}
         onAddTask={() => {
@@ -91,7 +110,10 @@ export function ProjectView({
         currentUser={currentUser}
         onUpdateTask={onUpdateTask}
         onTabChange={onTabChange}
+        highlightedTaskId={highlightedTaskId}
+        highlightRequest={highlightRequest}
         onUpdateProject={onUpdateProject}
+        onDeleteProject={onDeleteProject}
         onToggleTask={onToggleTask}
         onSelectTask={(task) => {
           setSelectedTaskId(task.id);
@@ -119,6 +141,12 @@ export function ProjectView({
         onCloseTaskDetails={() => {
           setSelectedTaskId(null);
         }}
+        onNavigateToTask={(taskId) => {
+          setSelectedTaskId(null);
+          setHighlightedTaskId(taskId);
+          setHighlightRequest((request) => request + 1);
+          onTabChange("kanban");
+        }}
         onAddTask={onAddTask}
         onUpdateTask={onUpdateTask}
         onAddDependency={onAddDependency}
@@ -135,7 +163,10 @@ function ProjectTabBody({
   currentUser,
   onUpdateTask,
   onTabChange,
+  highlightedTaskId,
+  highlightRequest,
   onUpdateProject,
+  onDeleteProject,
   onToggleTask,
   onSelectTask,
   onDeleteTask,
@@ -151,7 +182,10 @@ function ProjectTabBody({
   currentUser: CurrentUser | null;
   onUpdateTask: (task: Task, input: UpdateTaskPayload) => Promise<void>;
   onTabChange: (tab: ProjectTab) => void;
+  highlightedTaskId: string | null;
+  highlightRequest: number;
   onUpdateProject: (name: string, description: string, dueDate: string | null) => Promise<void>;
+  onDeleteProject: () => Promise<void>;
   onToggleTask: (task: Task) => Promise<void>;
   onSelectTask: (task: Task) => void;
   onDeleteTask: (task: Task) => Promise<void>;
@@ -182,6 +216,8 @@ function ProjectTabBody({
         project={project}
         tasks={allTasks}
         currentUser={currentUser}
+        highlightedTaskId={highlightedTaskId}
+        highlightRequest={highlightRequest}
         onSelectTask={onSelectTask}
         onAddTask={onAddTask}
         onUpdateTask={onUpdateTask}
@@ -189,7 +225,9 @@ function ProjectTabBody({
     );
   }
   if (tab === "settings") {
-    return <ProjectSettings project={project} onSave={onUpdateProject} />;
+    return (
+      <ProjectSettings project={project} onSave={onUpdateProject} onDelete={onDeleteProject} />
+    );
   }
   return (
     <TaskContent
@@ -219,6 +257,7 @@ function ProjectViewModals({
   onUpdateTask,
   onAddDependency,
   onRemoveDependency,
+  onNavigateToTask,
 }: {
   project: Project;
   projects: Project[];
@@ -231,6 +270,7 @@ function ProjectViewModals({
   onUpdateTask: (task: Task, input: UpdateTaskPayload) => Promise<void>;
   onAddDependency: (taskId: string, dependsOnTaskId: string) => Promise<void>;
   onRemoveDependency: (taskId: string, dependsOnTaskId: string) => Promise<void>;
+  onNavigateToTask: (taskId: string) => void;
 }) {
   return (
     <>
@@ -254,6 +294,7 @@ function ProjectViewModals({
           onSave={onUpdateTask}
           onAddDependency={onAddDependency}
           onRemoveDependency={onRemoveDependency}
+          onNavigateToTask={onNavigateToTask}
         />
       )}
     </>
@@ -262,6 +303,7 @@ function ProjectViewModals({
 
 function ProjectControlButtons({
   project,
+  onRefresh,
   onDelete,
   onAssistant,
   onAddTask,
@@ -272,6 +314,7 @@ function ProjectControlButtons({
   onAssistant: () => void;
   onAddTask: () => void;
   onAddPhase: () => void;
+  onRefresh: () => Promise<void>;
 }) {
   const [copied, setCopied] = useState(false);
 
@@ -292,6 +335,7 @@ function ProjectControlButtons({
         <Sparkles />
         Ask AI
       </Button>
+      <ProjectTransformationDialog projectId={project.id} onComplete={onRefresh} />
       <Button variant="outline" onClick={() => void copyProjectJson()}>
         {copied ? <Check /> : <Copy />}
         {copied ? "Copied" : "Copy JSON"}
@@ -316,6 +360,7 @@ function ProjectControls({
   onAddTask,
   onAddPhase,
   onDeleteProject,
+  onRefresh,
 }: {
   project: Project;
   tab: ProjectTab;
@@ -324,6 +369,7 @@ function ProjectControls({
   onAddTask: () => void;
   onAddPhase: (input: CreatePhasePayload) => Promise<string>;
   onDeleteProject: () => Promise<void>;
+  onRefresh: () => Promise<void>;
 }) {
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [addPhaseOpen, setAddPhaseOpen] = useState(false);
@@ -332,9 +378,11 @@ function ProjectControls({
       <PageHeader
         title={project.name}
         description={project.description}
+        descriptionClassName="max-w-[560px] overflow-hidden [display:-webkit-box] [-webkit-box-orient:vertical] [-webkit-line-clamp:2]"
         action={
           <ProjectControlButtons
             project={project}
+            onRefresh={onRefresh}
             onDelete={() => {
               setDeleteOpen(true);
             }}

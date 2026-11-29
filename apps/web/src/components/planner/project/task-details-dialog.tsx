@@ -91,6 +91,7 @@ export function TaskDetailsDialog({
   onSave,
   onAddDependency,
   onRemoveDependency,
+  onNavigateToTask,
 }: {
   task: Task;
   project: Project;
@@ -99,6 +100,7 @@ export function TaskDetailsDialog({
   onSave: (task: Task, input: UpdateTaskPayload) => Promise<void>;
   onAddDependency: (taskId: string, dependsOnTaskId: string) => Promise<void>;
   onRemoveDependency: (taskId: string, dependsOnTaskId: string) => Promise<void>;
+  onNavigateToTask: (taskId: string) => void;
 }) {
   const [form, setForm] = useState<DetailsFormState>(() => getInitialDetailsForm(task));
   const [error, setError] = useState<string | null>(null);
@@ -159,6 +161,7 @@ export function TaskDetailsDialog({
             allTasks={allTasks}
             onAddDependency={onAddDependency}
             onRemoveDependency={onRemoveDependency}
+            onNavigateToTask={onNavigateToTask}
             onError={setError}
           />
           {error && <p className="text-xs text-red-600">{error}</p>}
@@ -428,6 +431,7 @@ function TaskDependenciesSection({
   allTasks,
   onAddDependency,
   onRemoveDependency,
+  onNavigateToTask,
   onError,
 }: {
   task: Task;
@@ -435,6 +439,7 @@ function TaskDependenciesSection({
   allTasks: Task[];
   onAddDependency: (taskId: string, dependsOnTaskId: string) => Promise<void>;
   onRemoveDependency: (taskId: string, dependsOnTaskId: string) => Promise<void>;
+  onNavigateToTask: (taskId: string) => void;
   onError: (msg: string | null) => void;
 }) {
   const [newDepId, setNewDepId] = useState("");
@@ -477,6 +482,9 @@ function TaskDependenciesSection({
               key={dep.id}
               name={prereq.name}
               isBlocking={blockingIds.has(prereq.id)}
+              onSelect={() => {
+                onNavigateToTask(prereq.id);
+              }}
               onRemove={() => {
                 void onRemoveDependency(task.id, prereq.id);
               }}
@@ -522,21 +530,42 @@ function TaskDependenciesSection({
 function DependencyItem({
   name,
   isBlocking,
+  onSelect,
   onRemove,
 }: {
   name: string;
   isBlocking: boolean;
+  onSelect: () => void;
   onRemove: () => void;
 }) {
   return (
-    <div className="flex items-center justify-between rounded border border-[#e5e7ef] px-2.5 py-1.5 text-xs">
+    <div
+      className="flex cursor-pointer items-center justify-between rounded border border-[#e5e7ef] px-2.5 py-1.5 text-xs hover:bg-[#f7f8fb]"
+      role="button"
+      tabIndex={0}
+      onClick={onSelect}
+      onKeyDown={(event) => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          onSelect();
+        }
+      }}
+    >
       <span className="flex items-center gap-2">
         {name}
         {isBlocking && (
           <Badge className="bg-[#fbf2df] text-[10px] text-[#a7803d]">Incomplete</Badge>
         )}
       </span>
-      <Button variant="ghost" size="icon-sm" onClick={onRemove} title="Remove dependency">
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        onClick={(event) => {
+          event.stopPropagation();
+          onRemove();
+        }}
+        title="Remove dependency"
+      >
         <X size={13} />
       </Button>
     </div>

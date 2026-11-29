@@ -7,6 +7,7 @@ export type Bindings = {
   CORS_ORIGIN?: string;
   GEMINI_API_KEY: string;
   GEMINI_MODEL?: string;
+  AI_DEBUG_ENABLED?: string;
 };
 
 export type AppVariables = {

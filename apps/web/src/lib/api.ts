@@ -89,6 +89,74 @@ export type ApiDependency = {
   createdAt: string | number | Date;
 };
 
+export interface ProjectTransformationResponse {
+  proposalId: string;
+  originalProject: unknown;
+  proposedProject: {
+    project: {
+      name: string;
+      phases: {
+        id: string | null;
+        ref?: string | null;
+        name: string;
+        startDate: string | null;
+        dueDate: string | null;
+      }[];
+      tasks: {
+        id: string | null;
+        phaseId?: string | null;
+        phaseRef?: string | null;
+        title: string;
+        startDate: string;
+        dueDate: string;
+      }[];
+    };
+  };
+  changes: {
+    added: { type: string; name?: string; title?: string }[];
+    updated: { type: string; id: string; title: string; fields: string[] }[];
+    removed: string[];
+  };
+  fieldChanges: {
+    type: string;
+    entityId: string | null;
+    entityName: string;
+    field: string;
+    before: unknown;
+    after: unknown;
+  }[];
+  debug?: {
+    provider: string;
+    model?: string;
+    durationMs: number;
+    generatedAt: string;
+    responseStatus: string;
+    stages: Record<string, unknown>;
+  };
+  expiresAt: string;
+}
+
+export function generateProjectTransformation(projectId: string, instruction: string) {
+  return request<ProjectTransformationResponse>(`/api/projects/${projectId}/ai/transform`, {
+    method: "POST",
+    body: JSON.stringify({ instruction }),
+  });
+}
+
+export function confirmProjectTransformation(projectId: string, proposalId: string) {
+  return request<unknown>(`/api/projects/${projectId}/ai/transform/confirm`, {
+    method: "POST",
+    body: JSON.stringify({ proposalId }),
+  });
+}
+
+export function rejectProjectTransformation(projectId: string, proposalId: string) {
+  return request<{ rejected: boolean }>(`/api/projects/${projectId}/ai/transform/reject`, {
+    method: "POST",
+    body: JSON.stringify({ proposalId }),
+  });
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers);
   if (init?.body) headers.set("Content-Type", "application/json");
@@ -119,7 +187,7 @@ export function listProjects() {
   return request<{ items: ApiProject[] }>("/api/projects");
 }
 
-export function createProject(input: { name: string; description?: string }) {
+export function createProject(input: { name: string; description?: string; dueDate?: string }) {
   return request<ApiProject>("/api/projects", {
     method: "POST",
     body: JSON.stringify(input),

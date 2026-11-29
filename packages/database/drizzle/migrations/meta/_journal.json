@@ -22,6 +22,13 @@
       "when": 1795860384943,
       "tag": "0002_tiresome_micromacro",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1795964131069,
+      "tag": "0003_real_swarm",
+      "breakpoints": true
     }
   ]
 }

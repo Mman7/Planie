@@ -23,7 +23,9 @@ function parseTime(value: string): number {
 
 function dateFromString(value: string): Date {
   if (!isValidDateOnly(value)) throw new RangeError("Start date must use YYYY-MM-DD format");
-  const [year, month, day] = value.split("-").map(Number);
+  const year = Number(value.slice(0, 4));
+  const month = Number(value.slice(5, 7));
+  const day = Number(value.slice(8, 10));
   return new Date(Date.UTC(year, month - 1, day));
 }
 

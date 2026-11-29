@@ -16,19 +16,28 @@ const toneClasses = {
 export function DashboardView({
   onCreate,
   onProject,
+  onTask,
   projects,
   userName,
   loading,
 }: {
   onCreate: () => void;
   onProject: (id: string) => void;
+  onTask: (projectId: string, taskId: string) => void;
   projects: Project[];
   userName: string;
   loading: boolean;
 }) {
   const upcomingTasks = projects
-    .flatMap((project) => getAllProjectTasks(project))
-    .filter((task) => task.dueDate && task.status !== TaskStatus.Cancelled)
+    .flatMap((project) =>
+      getAllProjectTasks(project).map((task) => ({ task, projectName: project.name })),
+    )
+    .filter(
+      ({ task }) =>
+        task.dueDate &&
+        task.status !== TaskStatus.Cancelled &&
+        task.status !== TaskStatus.Completed,
+    )
     .slice(0, 4);
   return (
     <div>
@@ -87,14 +96,21 @@ export function DashboardView({
         <div>
           <SectionTitle>Upcoming tasks</SectionTitle>
           <div className="overflow-hidden rounded-lg border border-[#e2e4ec] bg-white">
-            {upcomingTasks.map((task) => (
-              <div
+            {upcomingTasks.map(({ task, projectName }) => (
+              <button
                 key={task.id}
-                className="flex items-center justify-between border-b border-[#e5e7ef] px-4 py-3 last:border-0"
+                type="button"
+                onClick={() => {
+                  onTask(task.projectId, task.id);
+                }}
+                className="flex w-full items-center justify-between gap-3 border-b border-[#e5e7ef] px-4 py-3 text-left last:border-0 hover:bg-[#fbfbfe]"
               >
-                <span className="text-sm">{task.name}</span>
-                <span className="text-xs text-[#77788a]">{task.dueDate}</span>
-              </div>
+                <div className="min-w-0">
+                  <p className="truncate text-sm">{task.name}</p>
+                  <p className="truncate text-xs text-[#858698]">{projectName}</p>
+                </div>
+                <span className="shrink-0 text-xs text-[#77788a]">{task.dueDate}</span>
+              </button>
             ))}
             {upcomingTasks.length === 0 && (
               <p className="px-4 py-3 text-sm text-[#77788a]">No upcoming tasks.</p>

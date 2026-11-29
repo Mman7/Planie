@@ -162,3 +162,21 @@ export const taskLabels = sqliteTable(
     index("task_labels_label_idx").on(table.labelId),
   ],
 );
+
+export const projectAiProposals = sqliteTable(
+  "project_ai_proposals",
+  {
+    id: text("id").primaryKey(),
+    projectId: text("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    ownerId: text("owner_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    originalSnapshot: text("original_snapshot").notNull(),
+    proposal: text("proposal").notNull(),
+    expiresAt: integer("expires_at").notNull(),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (table) => [index("project_ai_proposals_expiry_idx").on(table.expiresAt)],
+);
