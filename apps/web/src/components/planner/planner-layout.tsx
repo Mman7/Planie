@@ -525,7 +525,7 @@ function PlannerFrame({
               setMobileAssistantOpen(true);
             }}
           />
-          <div className="mx-auto max-w-245 px-4 py-6 md:px-8 md:py-8">{children}</div>
+          <div className="mx-auto px-4 py-6 md:px-8 md:py-8">{children}</div>
         </main>
         <aside
           className={cn(

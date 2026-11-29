@@ -20,7 +20,9 @@
   "dependencies": {
     "@better-auth/drizzle-adapter": "^1.7.28",
     "@cloudflare/workers-types": "^5.20261123.1",
+    "@google/genai": "^3.6.1",
     "@repo/database": "workspace:*",
+    "@repo/scheduling-engine": "workspace:*",
     "@repo/shared": "workspace:*",
     "better-auth": "^1.7.28",
     "drizzle-orm": "^0.45.4",

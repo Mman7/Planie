@@ -6,16 +6,21 @@ import {
   calculatePhaseStatus,
   calculateProgress,
   calculateProjectProgress,
-  hasCircularDependency,
-  isTaskBlocked,
   isTaskOutsidePhaseDates,
   validateDateRange,
-  validateProjectReassignmentDependencies,
-  validateTaskDependency,
   type DomainPhase,
   type DomainTask,
   type TaskDependency,
 } from "@repo/shared";
+import {
+  DependencyCycleError,
+  hasCircularDependency,
+  isTaskBlocked,
+  calculateTaskDueDate,
+  topologicalSortTaskIds,
+  validateProjectReassignmentDependencies,
+  validateTaskDependency,
+} from "@repo/scheduling-engine";
 
 function makeTask(overrides: Partial<DomainTask> & { id: string }): DomainTask {
   return {
@@ -291,5 +296,37 @@ describe("Task Dependencies & Blocked State", () => {
 
     const completedT2 = { ...t2, status: TaskStatus.Completed };
     expect(isTaskBlocked(t1, deps, [t1, completedT2])).toBe(false);
+  });
+
+  it("orders tasks after their prerequisites", () => {
+    const dependencies = [makeDep("d1", "t3", "t1"), makeDep("d2", "t3", "t2")];
+
+    expect(topologicalSortTaskIds(["t3", "t2", "t1"], dependencies)).toEqual(["t2", "t1", "t3"]);
+  });
+
+  it("reports cycles from the topological sort", () => {
+    const dependencies = [makeDep("d1", "t1", "t2"), makeDep("d2", "t2", "t1")];
+
+    expect(() => topologicalSortTaskIds(["t1", "t2"], dependencies)).toThrow(
+      expect.objectContaining({
+        name: "DependencyCycleError",
+        taskIds: ["t1", "t2"],
+      }),
+    );
+    expect(DependencyCycleError).toBeDefined();
+  });
+
+  it("calculates due dates across working days and breaks", () => {
+    const config = {
+      workingDays: [1, 2, 3, 4, 5],
+      startTime: "09:00",
+      endTime: "17:00",
+      breakEnabled: true,
+      breakStart: "12:00",
+      breakEnd: "13:00",
+    };
+
+    expect(calculateTaskDueDate("2026-11-27", 8 * 60, config)).toBe("2026-11-30");
+    expect(calculateTaskDueDate("2026-11-30", 7 * 60, config)).toBe("2026-11-30");
   });
 });

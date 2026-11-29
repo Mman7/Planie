@@ -1,0 +1,81 @@
+import { isValidDateOnly } from "@repo/shared";
+
+export type WorkingTimeConfig = {
+  workingDays: readonly number[];
+  startTime: string;
+  endTime: string;
+  breakEnabled: boolean;
+  breakStart: string | null;
+  breakEnd: string | null;
+};
+
+const TIME_PATTERN = /^(\d{2}):(\d{2})$/;
+
+function parseTime(value: string): number {
+  const match = TIME_PATTERN.exec(value);
+  const hours = match ? Number(match[1]) : Number.NaN;
+  const minutes = match ? Number(match[2]) : Number.NaN;
+  if (!Number.isInteger(hours) || !Number.isInteger(minutes) || hours > 23 || minutes > 59) {
+    throw new RangeError("Working time must use a valid HH:MM value");
+  }
+  return hours * 60 + minutes;
+}
+
+function dateFromString(value: string): Date {
+  if (!isValidDateOnly(value)) throw new RangeError("Start date must use YYYY-MM-DD format");
+  const [year, month, day] = value.split("-").map(Number);
+  return new Date(Date.UTC(year, month - 1, day));
+}
+
+function dateToString(date: Date): string {
+  return date.toISOString().slice(0, 10);
+}
+
+function moveToNextDay(date: Date): void {
+  date.setUTCDate(date.getUTCDate() + 1);
+}
+
+function workingMinutes(config: WorkingTimeConfig): number {
+  const start = parseTime(config.startTime);
+  const end = parseTime(config.endTime);
+  if (start >= end) throw new RangeError("Working time must end after it starts");
+  if (config.workingDays.some((day) => !Number.isInteger(day) || day < 0 || day > 6)) {
+    throw new RangeError("Working days must use values from 0 to 6");
+  }
+  if (!config.breakEnabled) return end - start;
+  if (!config.breakStart || !config.breakEnd) {
+    throw new RangeError("Enabled breaks require a start and end time");
+  }
+  const breakStart = parseTime(config.breakStart);
+  const breakEnd = parseTime(config.breakEnd);
+  if (breakStart < start || breakEnd > end || breakStart >= breakEnd) {
+    throw new RangeError("Break must fit inside working time");
+  }
+  return end - start - (breakEnd - breakStart);
+}
+
+export function calculateTaskDueDate(
+  startDate: string,
+  estimatedMinutes: number,
+  config: WorkingTimeConfig,
+): string {
+  if (!Number.isFinite(estimatedMinutes) || estimatedMinutes < 0) {
+    throw new RangeError("Estimated minutes must be a non-negative number");
+  }
+  if (estimatedMinutes === 0) return dateToString(dateFromString(startDate));
+
+  const minutesPerDay = workingMinutes(config);
+  if (minutesPerDay <= 0) throw new RangeError("Working time must contain working minutes");
+  const workingDays = new Set(config.workingDays);
+  const date = dateFromString(startDate);
+  let remaining = estimatedMinutes;
+
+  while (remaining > 0) {
+    if (workingDays.has(date.getUTCDay())) {
+      remaining -= minutesPerDay;
+      if (remaining <= 0) return dateToString(date);
+    }
+    moveToNextDay(date);
+  }
+  return dateToString(date);
+}

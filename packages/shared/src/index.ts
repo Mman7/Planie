@@ -57,7 +57,6 @@ export type DomainPhase = {
 
 export * from "./domain/task/task-progress";
 export * from "./domain/task/task-date-validation";
-export * from "./domain/task/task-dependencies";
 export * from "./domain/phase/phase-progress";
 export * from "./domain/phase/phase-status";
 export * from "./domain/phase/phase-date-validation";

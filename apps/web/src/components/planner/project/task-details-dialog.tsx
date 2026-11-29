@@ -1,14 +1,7 @@
 import { useState } from "react";
 import { AlertTriangle, Lock, Plus, X } from "lucide-react";
-import {
-  Priority,
-  TaskStatus,
-  getBlockingTaskIds,
-  isTaskBlocked,
-  isTaskOutsidePhaseDates,
-  validateDateRange,
-  validateTaskDependency,
-} from "@repo/shared";
+import { getBlockingTaskIds, isTaskBlocked, validateTaskDependency } from "@repo/scheduling-engine";
+import { Priority, TaskStatus, isTaskOutsidePhaseDates, validateDateRange } from "@repo/shared";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {

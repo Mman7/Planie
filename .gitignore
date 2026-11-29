@@ -8,6 +8,8 @@ node_modules/
 .next/
 out/
 build/
+.dist/
+apps/api/dist/
 
 # Cloudflare
 .wrangler/

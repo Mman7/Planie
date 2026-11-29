@@ -1,5 +1,6 @@
 import type { Database } from "@repo/database";
-import { validateDateRange, validatePhaseDateRange, validateTaskDependency } from "@repo/shared";
+import { validateTaskDependency } from "@repo/scheduling-engine";
+import { validateDateRange, validatePhaseDateRange } from "@repo/shared";
 import { ConflictError, NotFoundError } from "../../lib/errors";
 import { createPlanningRepository } from "./planning.repository";
 import type {

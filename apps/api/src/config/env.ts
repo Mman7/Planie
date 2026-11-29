@@ -5,6 +5,8 @@ export type Bindings = {
   BETTER_AUTH_SECRET: string;
   BETTER_AUTH_URL?: string;
   CORS_ORIGIN?: string;
+  GEMINI_API_KEY: string;
+  GEMINI_MODEL?: string;
 };
 
 export type AppVariables = {

@@ -33,3 +33,27 @@ export class ConflictError extends AppError {
     super(code, message, 409);
   }
 }
+
+export class ConfigurationError extends AppError {
+  public constructor(code: string, message: string) {
+    super(code, message, 503);
+  }
+}
+
+export class ProviderAuthenticationError extends AppError {
+  public constructor() {
+    super("AI_PROVIDER_AUTHENTICATION_FAILED", "The AI provider rejected the request", 502);
+  }
+}
+
+export class ProviderRequestError extends AppError {
+  public constructor(code: string, message: string, status = 502) {
+    super(code, message, status);
+  }
+}
+
+export class RateLimitError extends AppError {
+  public constructor() {
+    super("AI_RATE_LIMITED", "The AI provider rate limit was exceeded", 429);
+  }
+}

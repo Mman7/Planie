@@ -16,6 +16,6 @@
     "local_protocol": "http",
   },
   "secrets": {
-    "required": ["BETTER_AUTH_SECRET"],
+    "required": ["BETTER_AUTH_SECRET", "GEMINI_API_KEY"],
   },
 }

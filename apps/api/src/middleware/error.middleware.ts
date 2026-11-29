@@ -2,6 +2,7 @@ import type { ErrorHandler } from "hono";
 import { AppError } from "../lib/errors";
 import { errorResponse } from "../lib/response";
 import type { Bindings, AppVariables } from "../config/env";
+import { ZodError } from "zod";
 
 export const errorMiddleware: ErrorHandler<{
   Bindings: Bindings;
@@ -9,6 +10,10 @@ export const errorMiddleware: ErrorHandler<{
 }> = (error, c) => {
   if (error instanceof AppError) {
     return c.json(errorResponse(error.code, error.message), error.status as 400);
+  }
+
+  if (error instanceof ZodError) {
+    return c.json(errorResponse("VALIDATION_ERROR", "The request data is invalid"), 400);
   }
 
   console.error(error);

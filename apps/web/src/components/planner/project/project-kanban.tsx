@@ -2,7 +2,8 @@
 
 import { useMemo, useState } from "react";
 import { AlertTriangle, CalendarDays, GripVertical, Plus } from "lucide-react";
-import { isTaskBlocked, Priority, TaskStatus } from "@repo/shared";
+import { isTaskBlocked } from "@repo/scheduling-engine";
+import { Priority, TaskStatus } from "@repo/shared";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";

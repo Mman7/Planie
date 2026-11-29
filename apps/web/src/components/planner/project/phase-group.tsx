@@ -11,7 +11,8 @@ import {
   Plus,
   Trash2,
 } from "lucide-react";
-import { TaskStatus, isTaskBlocked, isTaskOutsidePhaseDates } from "@repo/shared";
+import { isTaskBlocked } from "@repo/scheduling-engine";
+import { TaskStatus, isTaskOutsidePhaseDates } from "@repo/shared";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";

@@ -7,6 +7,7 @@ import { getCurrentUser } from "./modules/auth/auth.controller";
 import { createRequestAuth } from "./modules/auth/auth";
 import { projectRoutes } from "./modules/projects/project.routes";
 import { planningRoutes } from "./modules/planning/planning.routes";
+import { aiPlaygroundRoutes } from "./modules/ai/routes/ai-playground.routes";
 
 export function createApp() {
   const app = new Hono<AppEnv>();
@@ -39,6 +40,7 @@ export function createApp() {
   });
   app.route("/api/projects", projectRoutes);
   app.route("/api/projects", planningRoutes);
+  app.route("/api/ai", aiPlaygroundRoutes);
 
   app.notFound((c) =>
     c.json(
