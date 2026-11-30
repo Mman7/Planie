@@ -20,12 +20,16 @@ import {
   DEFAULT_CONSTRAINTS,
 } from "../prompts/project-transformation.prompt";
 import { createProjectAiRepository } from "../repositories/project-ai.repository";
+import {
+  loadProjectSnapshot,
+  type ProjectSnapshot,
+} from "../../planning/project-snapshot.repository";
 import { validateTransformedProject } from "./project-ai.validation";
 import { createProjectContext, type AIProjectContext } from "./project-context.service";
 
 const PROPOSAL_TTL_MS = 15 * 60 * 1000;
+const PROPOSAL_NOT_FOUND = "Proposal not found or expired";
 const NOT_FOUND = "Project not found";
-type Repository = ReturnType<typeof createProjectAiRepository>;
 
 function allowsDeletion(instruction: string): boolean {
   return /\b(delete|remove|discard|merge|combine|split)\b/i.test(instruction);
@@ -45,9 +49,7 @@ function mapAiProviderError(error: unknown): never {
   throw new ProviderRequestError("AI_SERVICE_UNAVAILABLE", error.message, 503);
 }
 
-function contextFrom(
-  record: NonNullable<Awaited<ReturnType<Repository["load"]>>>,
-): AIProjectContext {
+function contextFrom(record: ProjectSnapshot): AIProjectContext {
   const dependencies = new Map<string, string[]>();
   for (const item of record.dependencies)
     dependencies.set(item.taskId, [...(dependencies.get(item.taskId) ?? []), item.dependsOnTaskId]);
@@ -92,6 +94,25 @@ function contextFrom(
 
 function snapshot(context: AIProjectContext): string {
   return JSON.stringify(context);
+}
+
+function staleProposal() {
+  return new ConflictError("STALE_PROPOSAL", "Project changed after this proposal was generated");
+}
+
+function expiredProposal() {
+  return new ConflictError("PROPOSAL_EXPIRED", "Proposal has expired; generate a new proposal");
+}
+
+function confirmationError(error: unknown): never {
+  const reason = String(error instanceof Error ? error.cause : error);
+  if (reason.includes("project_ai_proposal_missing"))
+    throw new NotFoundError("PROPOSAL_NOT_FOUND", PROPOSAL_NOT_FOUND);
+  if (reason.includes("project_ai_project_missing"))
+    throw new NotFoundError("PROJECT_NOT_FOUND", NOT_FOUND);
+  if (reason.includes("project_ai_proposal_expired")) throw expiredProposal();
+  if (reason.includes("project_ai_proposal_stale")) throw staleProposal();
+  throw error;
 }
 
 function updatedTask(
@@ -292,10 +313,16 @@ function appendTaskChanges(
 
 export function createProjectAiService(database: Database, provider: AIProvider) {
   const repository = createProjectAiRepository(database);
+  async function pendingProposal(ownerId: string, projectId: string, proposalId: string) {
+    const proposal = await repository.findProposal(ownerId, projectId, proposalId);
+    if (!proposal) throw new NotFoundError("PROPOSAL_NOT_FOUND", PROPOSAL_NOT_FOUND);
+    if (proposal.expiresAt < Date.now()) throw expiredProposal();
+    return proposal;
+  }
   return {
     async generate(ownerId: string, projectId: string, instruction: string, includeDebug = false) {
       const startedAt = Date.now();
-      const record = await repository.load(ownerId, projectId);
+      const record = await loadProjectSnapshot(database, ownerId, projectId);
       if (!record) throw new NotFoundError("PROJECT_NOT_FOUND", NOT_FOUND);
       const original = contextFrom(record);
       const result = await provider
@@ -312,6 +339,7 @@ export function createProjectAiService(database: Database, provider: AIProvider)
         ownerId,
         projectId,
         originalSnapshot: snapshot(original),
+        projectRevision: record.project.assistantRevision,
         proposal: result,
         expiresAt: Date.now() + PROPOSAL_TTL_MS,
       });
@@ -346,22 +374,19 @@ export function createProjectAiService(database: Database, provider: AIProvider)
       };
     },
     async confirm(ownerId: string, projectId: string, proposalId: string) {
-      const proposalRecord = await repository.findProposal(ownerId, projectId, proposalId);
-      if (!proposalRecord)
-        throw new NotFoundError("PROPOSAL_NOT_FOUND", "Proposal not found or expired");
-      if (proposalRecord.expiresAt < Date.now())
-        throw new ConflictError(
-          "PROPOSAL_EXPIRED",
-          "Proposal has expired; generate a new proposal",
-        );
-      const current = await repository.load(ownerId, projectId);
+      const proposalRecord = await pendingProposal(ownerId, projectId, proposalId);
+      const current = await loadProjectSnapshot(database, ownerId, projectId);
       if (!current) throw new NotFoundError("PROJECT_NOT_FOUND", NOT_FOUND);
       const original = contextFrom(current);
-      if (snapshot(original) !== proposalRecord.originalSnapshot)
-        throw new ConflictError(
-          "STALE_PROPOSAL",
-          "Project changed after this proposal was generated",
-        );
+      const projectRevision = current.project.assistantRevision;
+      if (
+        snapshot(original) !== proposalRecord.originalSnapshot ||
+        (proposalRecord.projectRevision !== null &&
+          proposalRecord.projectRevision !== projectRevision)
+      ) {
+        await pendingProposal(ownerId, projectId, proposalId);
+        throw staleProposal();
+      }
       const proposed = transformedProjectSchema.parse({
         project: JSON.parse(proposalRecord.proposal) as unknown,
       }).project;
@@ -376,13 +401,22 @@ export function createProjectAiService(database: Database, provider: AIProvider)
           .filter((phase) => phase.id === null)
           .map((phase) => [phase.ref ?? "", crypto.randomUUID()]),
       );
-      await repository.apply({ proposalId, projectId, proposal: proposed, taskIds, phaseIds });
-      return repository.load(ownerId, projectId);
+      await repository
+        .apply({
+          proposalId,
+          projectId,
+          ownerId,
+          projectRevision,
+          proposal: proposed,
+          taskIds,
+          phaseIds,
+        })
+        .catch(confirmationError);
+      return loadProjectSnapshot(database, ownerId, projectId);
     },
     async reject(ownerId: string, projectId: string, proposalId: string) {
-      const proposal = await repository.findProposal(ownerId, projectId, proposalId);
-      if (!proposal) throw new NotFoundError("PROPOSAL_NOT_FOUND", "Proposal not found or expired");
-      await repository.rejectProposal(ownerId, projectId, proposalId);
+      if (!(await repository.rejectProposal(ownerId, projectId, proposalId)))
+        throw new NotFoundError("PROPOSAL_NOT_FOUND", PROPOSAL_NOT_FOUND);
       return { rejected: true };
     },
   };

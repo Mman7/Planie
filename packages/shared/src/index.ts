@@ -1,24 +1,15 @@
+export { readEventStream } from "./event-stream";
+import { PhaseStatus } from "./domain/phase/phase-status-values";
+import { TaskStatus } from "./domain/task/task-status";
+
+export { PhaseStatus, TaskStatus };
+
 export enum ProjectStatus {
   Planning = "PLANNING",
   Active = "ACTIVE",
   OnHold = "ON_HOLD",
   Completed = "COMPLETED",
   Archived = "ARCHIVED",
-}
-
-export enum TaskStatus {
-  Todo = "TODO",
-  InProgress = "IN_PROGRESS",
-  InReview = "IN_REVIEW",
-  Completed = "COMPLETED",
-  Cancelled = "CANCELLED",
-}
-
-export enum PhaseStatus {
-  NotStarted = "NOT_STARTED",
-  InProgress = "IN_PROGRESS",
-  Completed = "COMPLETED",
-  OnHold = "ON_HOLD",
 }
 
 export enum Priority {

@@ -1,41 +1,141 @@
-# Gemini AI Development Guide
+# AI Features and Development Guide
 
-The API playground provides authenticated text generation through Google's Gemini API. It is a foundation for future AI features and does not generate projects, phases, tasks, schedules, or chat responses.
+This guide covers the AI features currently implemented in AI Project Planner, how to configure their Gemini provider, and how to call the API during development.
+
+## Available Features
+
+### Transform with AI
+
+The project view's **Transform with AI** action accepts a natural-language instruction and asks Gemini to propose changes to the selected project. The proposal can update project details, phases, tasks, dates, priorities, statuses, and task dependencies, as well as add or remove phases and tasks when requested. The project name is immutable.
+
+The user reviews a preview of the changes before confirming or rejecting it. Generating a proposal does not modify the project. Proposals expire after 15 minutes; confirmation is rejected if the project changed after the proposal was generated. Completed tasks cannot be moved back to an incomplete status. Existing tasks and phases are preserved unless the instruction explicitly asks to delete, remove, discard, merge, combine, or split items.
+
+The project assistant uses the same proposal-and-review workflow. It accepts instructions and offers quick actions to suggest missing tasks or review risks and add mitigation tasks. It is a project-editing assistant, not a general-purpose chat endpoint: messages result in project proposals rather than free-form answers.
+
+## How Project Transformation Works
+
+The transformation is a two-step operation: **generate a proposal**, then **confirm or reject it**. The first request never writes project changes. Only the explicit confirmation request applies the reviewed proposal.
+
+```mermaid
+flowchart TD
+    U[User instruction] --> UI[Transform dialog or project assistant]
+    UI -->|POST /api/projects/:projectId/ai/transform| API[Hono API]
+    API --> AUTH[Validate session and get owner ID]
+    AUTH --> LOAD[Load project owned by user]
+    LOAD --> CTX[Build project context and transformation prompt]
+    CTX --> GEMINI[Gemini structured JSON generation]
+    GEMINI --> PARSE[Parse response against project schema]
+    PARSE --> CHECK[Validate IDs, dates, phases, tasks, dependencies]
+    CHECK --> SAVE[Save proposal, owner, project, and original snapshot]
+    SAVE --> PREVIEW[Return proposal and change summary]
+    PREVIEW --> REVIEW[User reviews changes in UI]
+    REVIEW -->|Reject| DISCARD[Delete stored proposal]
+    REVIEW -->|Confirm| RECHECK[Check owner, expiry, and current project snapshot]
+    RECHECK --> APPLY[Resolve IDs and apply database batch]
+    APPLY --> REFRESH[Reload project in UI]
+```
+
+### Request and response data
+
+1. The browser sends the project ID in the route, the user's instruction in the JSON body, and the Better Auth session cookie. The API derives the owner ID from the session; clients cannot choose an owner ID.
+2. The API loads the project only when its `ownerId` and project ID match. It constructs a context containing project details; phase IDs, names, descriptions, dates, and ordering; task IDs, titles, descriptions, status, priority, estimates, dates, phase membership, and dependencies.
+3. The server combines that context with the instruction and rules for preserving IDs, keeping the project name unchanged, maintaining valid references, and returning a complete structured project. It calls Gemini from the Worker using the server-side `GEMINI_API_KEY` and a JSON response schema.
+4. The response is parsed and validated on the server. Existing phases/tasks keep their IDs; proposed new phases/tasks use temporary references. The validator rejects unknown IDs, missing task dates, invalid relationships, duplicate or circular dependencies, and attempts to reset completed tasks.
+5. The API stores the proposal JSON together with its owner ID, project ID, original project snapshot, and expiry time. It returns the proposal ID, original and proposed project, change lists, and expiry timestamp. The UI renders the changes for review.
+6. On confirmation, the API loads the stored proposal and current project again. It checks that the proposal belongs to this user and project, has not expired, and that the current project still matches the saved snapshot. It validates the saved proposal again, generates permanent IDs for new entities, and applies project, phase, task, and dependency changes in a database batch. The proposal is removed as part of applying it. If the project changed meanwhile, confirmation fails as stale and the user needs a new proposal.
+7. On rejection, the API deletes the stored proposal without changing the project.
+
+Proposal rows become unusable after 15 minutes. Expired rows are also cleaned up when another proposal is saved. The project assistant follows these same API calls; its quick actions are ordinary predefined instructions, not separate AI capabilities.
+
+### Data sent to Gemini
+
+For project transformation, the server sends the user's instruction and the project context described above to Gemini. The response must contain the proposed project structure. The session cookie, user ID, database credentials, and Gemini API key are not included in that prompt. Keep sensitive content out of project descriptions and task text if it should not be processed by the configured provider.
+
+The playground is a separate path: an authenticated caller sends `prompt` and optional generation settings; the API validates those fields, calls Gemini text generation, and returns generated text and model name. It does not read or write project data.
+
+### AI Playground API
+
+The authenticated playground endpoint generates plain text from a prompt, with optional system instruction, temperature, and output-token limit. It is intended for development and experimentation; it is not wired to a user-facing playground page and does not create or update projects.
 
 ## Configure Gemini
 
-1. Obtain a Gemini API key from [Google AI Studio](https://aistudio.google.com/apikey).
-2. Copy the local Worker variables:
+1. Get an API key from [Google AI Studio](https://aistudio.google.com/apikey).
+2. Create the local Worker variables file from the example:
 
-```powershell
-Copy-Item apps/api/.dev.vars.example apps/api/.dev.vars
-```
+   ```powershell
+   Copy-Item apps/api/.dev.vars.example apps/api/.dev.vars
+   ```
 
 3. Set `GEMINI_API_KEY` in `apps/api/.dev.vars`. Keep this file local; it is ignored by Git.
-4. For production, configure the Worker secret:
+4. Optionally set `GEMINI_MODEL`. The default is `gemini-3.5-flash-lite`; structured project transformations can fall back to `gemini-3.1-flash-lite` when needed.
+5. To include transformation debug details in API responses during local development, set `AI_DEBUG_ENABLED=true`.
+
+For production, configure `GEMINI_API_KEY` as a Cloudflare Worker secret:
 
 ```bash
 npx wrangler secret put GEMINI_API_KEY
 ```
 
-`GEMINI_MODEL` is optional. The server defaults to `gemini-2.5-flash` and clients cannot choose a model per request.
+Set `GEMINI_MODEL` and, if required, `AI_DEBUG_ENABLED` as Worker variables in the Cloudflare dashboard or Worker configuration. API keys are read by the server and are not returned to clients.
 
 ## Run Locally
 
-From the repository root:
+From the repository root, initialize the local database and start the API and web app:
 
 ```bash
 pnpm db:migrate:local
 pnpm dev:api
+pnpm dev:web
 ```
 
-The API runs at `http://localhost:8787`. The endpoint requires the Better Auth session cookie from a signed-in user.
+The API defaults to `http://localhost:8787`; the web app defaults to `http://localhost:3000`. Sign in to the web app to use authenticated AI endpoints.
+
+## Transform a Project Through the API
+
+All project transformation endpoints require an authenticated Better Auth session and are scoped to the signed-in user's project. The app uses these routes:
+
+| Method | Route | Purpose |
+| --- | --- | --- |
+| `POST` | `/api/projects/:projectId/ai/transform` | Generate a proposal from an instruction |
+| `POST` | `/api/projects/:projectId/ai/transform/confirm` | Apply a proposal |
+| `POST` | `/api/projects/:projectId/ai/transform/reject` | Discard a proposal |
+
+Generate a proposal by sending a JSON body with an `instruction` between 1 and 5,000 characters:
+
+```http
+POST http://localhost:8787/api/projects/PROJECT_ID/ai/transform
+Content-Type: application/json
+Cookie: <signed-in session cookie>
+
+{
+  "instruction": "Add a testing phase with separate unit and integration test tasks."
+}
+```
+
+The successful response uses the standard API envelope. It includes a `proposalId`, the original and proposed project, a change summary, field-level changes, and an `expiresAt` timestamp. Review the proposal before confirming:
+
+```http
+POST http://localhost:8787/api/projects/PROJECT_ID/ai/transform/confirm
+Content-Type: application/json
+Cookie: <signed-in session cookie>
+
+{
+  "proposalId": "PROPOSAL_UUID"
+}
+```
+
+To reject instead, use `/ai/transform/reject` with the same body. Rejected proposals are discarded without applying changes. A proposal that has expired or whose original project snapshot is stale cannot be confirmed; generate a new proposal in that case.
+
+The AI receives the project's planning context (project details, phases, tasks, and task dependencies) together with the user's instruction. Do not include information in a project that should not be sent to the configured AI provider.
 
 ## Call the Playground
+
+The playground is also authenticated and accepts a prompt (up to 10,000 characters), an optional system instruction (up to 4,000 characters), temperature from `0` to `2`, and `maxOutputTokens` from `1` to `8192`.
 
 ```http
 POST http://localhost:8787/api/ai/playground
 Content-Type: application/json
+Cookie: <signed-in session cookie>
 
 {
   "prompt": "Explain what a TypeScript interface is.",
@@ -45,20 +145,30 @@ Content-Type: application/json
 }
 ```
 
-Successful responses use the standard API envelope:
+Example response:
 
 ```json
 {
   "success": true,
   "data": {
     "text": "A TypeScript interface defines...",
-    "model": "gemini-2.5-flash"
+    "model": "gemini-3.5-flash-lite"
   }
 }
 ```
 
-## Tests and Model Changes
+## Validation and Provider Behavior
 
-Run the API tests with `pnpm test:api`. To change the model without changing business logic, set `GEMINI_MODEL` in the Worker environment after confirming the model is supported by the Gemini API.
+Project transformation output is parsed against a structured schema and checked against project rules before it can become a proposal. These checks cover valid dates and ranges, project-owned entity IDs, task and phase references, unique dependencies, and circular dependencies. Tasks in proposals must have start and due dates. Invalid AI output is rejected rather than applied.
 
-The official `@google/genai` SDK is bundled for the Worker runtime. The provider uses the SDK's fetch-based API, a bounded request timeout, and one retry only for transient 5xx responses. API keys stay in Worker bindings and are never returned or logged.
+The Gemini provider uses a bounded request timeout and retries eligible transient failures. The project transformation flow uses structured JSON output; the playground uses text generation. Provider configuration, authentication, rate-limit, timeout, and invalid-output errors are returned through the API error response.
+
+## Development Checks
+
+Run the API tests with:
+
+```bash
+pnpm test:api
+```
+
+Relevant implementation lives in `apps/api/src/modules/ai/` and the project UI is in `apps/web/src/components/planner/`. The project transformation routes are registered with the project routes; the playground route is `/api/ai/playground`.

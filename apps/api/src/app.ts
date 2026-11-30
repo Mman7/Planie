@@ -1,5 +1,6 @@
 import { cors } from "hono/cors";
 import { Hono } from "hono";
+import { assistantRoutes } from "./modules/assistant/assistant.routes";
 import type { AppEnv, Bindings } from "./config/env";
 import { errorMiddleware } from "./middleware/error.middleware";
 import { successResponse } from "./lib/response";
@@ -41,6 +42,7 @@ export function createApp() {
   app.route("/api/projects", projectRoutes);
   app.route("/api/projects", planningRoutes);
   app.route("/api/ai", aiPlaygroundRoutes);
+  app.route("/api/assistant", assistantRoutes);
 
   app.notFound((c) =>
     c.json(

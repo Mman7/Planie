@@ -1,4 +1,5 @@
-import { TaskStatus, type DomainTask } from "../../index";
+import { TaskStatus } from "./task-status";
+import type { DomainTask } from "../../index";
 
 export function calculateProgress(tasks: readonly Pick<DomainTask, "status">[]): number {
   const eligibleTasks = tasks.filter((task) => task.status !== TaskStatus.Cancelled);

@@ -1,0 +1,725 @@
+import { readFile, readdir } from "node:fs/promises";
+import { resolve } from "node:path";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { getPlatformProxy, type PlatformProxy } from "wrangler";
+import type { Bindings } from "../../../config/env";
+import {
+  assistantMessages,
+  assistantTurnLeases,
+  createDatabase,
+  phases,
+  projectAiProposals,
+  projects,
+  tasks,
+  user,
+} from "@repo/database";
+import { and, eq } from "drizzle-orm";
+import { TaskStatus } from "@repo/shared";
+import {
+  AIProviderError,
+  type AIProvider,
+  type StructuredGenerationInput,
+} from "../../ai/types/ai.types";
+import { loadProjectSnapshot } from "../../planning/project-snapshot.repository";
+import { createProjectAiService } from "../../ai/services/project-ai.service";
+import { createAssistantRepository } from "../assistant.repository";
+import { createAssistantService } from "../assistant.service";
+
+const MIGRATIONS = resolve("../../packages/database/drizzle/migrations");
+const PROVIDER_FAILURE = new AIProviderError("RATE_LIMITED");
+const EMPTY_REPLY = { text: "I can help.", tool: "", arguments: "" };
+const CONFIRM = { decision: "confirm" as const, acknowledgeDeletion: false };
+const REJECT = { decision: "reject" as const, acknowledgeDeletion: false };
+const OWNER = "assistant-test-owner";
+const OTHER = "assistant-test-other";
+
+let proxy: PlatformProxy<Pick<Bindings, "DB">>;
+const disposers: (() => Promise<void>)[] = [];
+
+beforeAll(async () => {
+  proxy = await getPlatformProxy({ configPath: "wrangler.jsonc", persist: false });
+  disposers.push(() => proxy.dispose());
+  const names = (await readdir(MIGRATIONS)).filter((name) => name.endsWith(".sql")).sort();
+  for (const name of names) {
+    const sql = await readFile(resolve(MIGRATIONS, name), "utf8");
+    const statements = sql
+      .split("--> statement-breakpoint")
+      .map((statement) => statement.trim())
+      .filter(Boolean);
+    await proxy.env.DB.batch(statements.map((statement) => proxy.env.DB.prepare(statement)));
+  }
+  const now = new Date();
+  await createDatabase(proxy.env.DB)
+    .insert(user)
+    .values(
+      [OWNER, OTHER].map((id) => ({
+        id,
+        name: id,
+        email: id + "@example.test",
+        emailVerified: true,
+        createdAt: now,
+        updatedAt: now,
+      })),
+    );
+}, 30000);
+
+afterAll(async () => {
+  await Promise.all(disposers.map((dispose) => dispose()));
+});
+
+function provider(responses: unknown[], prompts: string[] = []): AIProvider {
+  return {
+    generateStructuredOutput<T>(input: StructuredGenerationInput<T>) {
+      prompts.push(input.prompt);
+      const result = responses.shift();
+      if (result instanceof Error) {
+        return Promise.reject(result);
+      }
+      input.onUsage?.({ totalTokens: 42 });
+      return Promise.resolve(input.parse(result));
+    },
+  };
+}
+
+async function fixture(ai: AIProvider, linked = true) {
+  const database = createDatabase(proxy.env.DB);
+  const repository = createAssistantRepository(database);
+  const projectId = crypto.randomUUID();
+  const now = new Date();
+  await database.insert(projects).values({
+    id: projectId,
+    ownerId: OWNER,
+    name: "Release planning",
+    createdAt: now,
+    updatedAt: now,
+  });
+  const service = createAssistantService(
+    repository,
+    ai,
+    loadProjectSnapshot.bind(undefined, database),
+  );
+  const row = await service.create(OWNER, {
+    title: "Release chat",
+    projectId: linked ? projectId : null,
+  });
+  if (!row) {
+    throw new Error("Missing test conversation");
+  }
+  return { database, repository, service, projectId, key: { userId: OWNER, id: row.id } };
+}
+
+function send(
+  service: Awaited<ReturnType<typeof fixture>>["service"],
+  key: { userId: string; id: string },
+  content: string,
+) {
+  return service.send(key, { content, requestId: crypto.randomUUID(), timezone: "UTC" });
+}
+
+function tool(name: string, args: unknown) {
+  return { text: "", tool: name, arguments: JSON.stringify(args) };
+}
+
+function proposed(operations: unknown[]) {
+  return tool("propose_project_changes", { operations });
+}
+
+function task(title: string) {
+  return { kind: "create_task", fields: { title } };
+}
+
+async function insertTask(
+  { database, projectId }: Pick<Awaited<ReturnType<typeof fixture>>, "database" | "projectId">,
+  status = TaskStatus.Todo,
+) {
+  const id = crypto.randomUUID();
+  const now = new Date();
+  await database
+    .insert(tasks)
+    .values({ id, projectId, title: "Authentication", status, createdAt: now, updatedAt: now });
+  return id;
+}
+
+function requireProposal(key: { userId: string; id: string }, messageId?: string) {
+  if (!messageId) {
+    throw new Error("Missing test proposal");
+  }
+  return { ...key, proposalId: messageId };
+}
+
+async function transformationFixture() {
+  const { database, projectId } = await fixture(provider([]));
+  const service = createProjectAiService(
+    database,
+    provider([
+      {
+        project: {
+          name: "Release planning",
+          description: "Proposed description",
+          phases: [
+            {
+              id: null,
+              ref: "review",
+              name: "Review",
+              description: null,
+              startDate: null,
+              dueDate: null,
+            },
+          ],
+          tasks: [],
+        },
+      },
+    ]),
+  );
+  const { proposalId } = await service.generate(OWNER, projectId, "Add a review phase");
+  return { database, projectId, service, proposalId };
+}
+
+function afterNextBatch(
+  database: Awaited<ReturnType<typeof fixture>>["database"],
+  callback: () => Promise<void>,
+) {
+  const batch = database.batch.bind(database);
+  vi.spyOn(database, "batch").mockImplementationOnce(async (statements) => {
+    const result = await batch(statements);
+    await callback();
+    return result;
+  });
+}
+
+describe("Project Transformation confirmation", () => {
+  it("preserves a concurrent project edit after legacy snapshot validation reads the project", async () => {
+    const { database, projectId, service, proposalId } = await transformationFixture();
+    await database
+      .update(projectAiProposals)
+      .set({ projectRevision: null })
+      .where(eq(projectAiProposals.id, proposalId));
+    afterNextBatch(database, async () => {
+      await database
+        .update(projects)
+        .set({ description: "Newer edit" })
+        .where(eq(projects.id, projectId));
+    });
+    await expect(service.confirm(OWNER, projectId, proposalId)).rejects.toMatchObject({
+      code: "STALE_PROPOSAL",
+    });
+    expect(await database.select().from(projects).where(eq(projects.id, projectId))).toMatchObject([
+      { description: "Newer edit" },
+    ]);
+    expect(await database.select().from(phases).where(eq(phases.projectId, projectId))).toEqual([]);
+    expect(
+      await database.select().from(projectAiProposals).where(eq(projectAiProposals.id, proposalId)),
+    ).toHaveLength(1);
+  });
+
+  it("leaves project data intact when rejection wins the race with confirmation", async () => {
+    const { database, projectId, service, proposalId } = await transformationFixture();
+    afterNextBatch(database, async () => {
+      await service.reject(OWNER, projectId, proposalId);
+    });
+    await expect(service.confirm(OWNER, projectId, proposalId)).rejects.toMatchObject({
+      code: "PROPOSAL_NOT_FOUND",
+    });
+    expect(await database.select().from(projects).where(eq(projects.id, projectId))).toMatchObject([
+      { description: null },
+    ]);
+    expect(await database.select().from(phases).where(eq(phases.projectId, projectId))).toEqual([]);
+  });
+
+  it("refuses a proposal that expires after the service reads the project", async () => {
+    const { database, projectId, service, proposalId } = await transformationFixture();
+    afterNextBatch(database, async () => {
+      await database
+        .update(projectAiProposals)
+        .set({ expiresAt: 0 })
+        .where(eq(projectAiProposals.id, proposalId));
+    });
+    await expect(service.confirm(OWNER, projectId, proposalId)).rejects.toMatchObject({
+      code: "PROPOSAL_EXPIRED",
+    });
+    expect(await database.select().from(projects).where(eq(projects.id, projectId))).toMatchObject([
+      { description: null },
+    ]);
+    expect(await database.select().from(phases).where(eq(phases.projectId, projectId))).toEqual([]);
+  });
+
+  it("applies a matching legacy proposal at most once under concurrent confirmation", async () => {
+    const { database, projectId, service, proposalId } = await transformationFixture();
+    await database
+      .update(projectAiProposals)
+      .set({ projectRevision: null })
+      .where(eq(projectAiProposals.id, proposalId));
+    const attempts = await Promise.allSettled([
+      service.confirm(OWNER, projectId, proposalId),
+      service.confirm(OWNER, projectId, proposalId),
+    ]);
+    expect(attempts.filter(({ status }) => status === "fulfilled")).toHaveLength(1);
+    const rejectedStatus = "rejected";
+    const rejected = attempts.find(
+      (attempt): attempt is PromiseRejectedResult => attempt.status === rejectedStatus,
+    );
+    const failure: unknown = rejected?.reason;
+    expect(failure).toMatchObject({ code: "PROPOSAL_NOT_FOUND" });
+    expect(
+      await database.select().from(phases).where(eq(phases.projectId, projectId)),
+    ).toHaveLength(1);
+    await expect(service.confirm(OWNER, projectId, proposalId)).rejects.toMatchObject({
+      code: "PROPOSAL_NOT_FOUND",
+    });
+  });
+});
+
+function pauseTurn(text: string) {
+  let release: (() => void) | undefined;
+  let notifyStarted: (() => void) | undefined;
+  const started = new Promise<void>((resolve) => {
+    notifyStarted = resolve;
+  });
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const ai: AIProvider = {
+    async generateStructuredOutput<T>(input: StructuredGenerationInput<T>) {
+      notifyStarted?.();
+      await gate;
+      return input.parse({ ...EMPTY_REPLY, text });
+    },
+  };
+  return {
+    ai,
+    started,
+    release: () => {
+      release?.();
+    },
+  };
+}
+
+describe("Assistant turn leases", () => {
+  it("uses the original user message as the history cutoff during recovery", async () => {
+    const prompts: string[] = [];
+    const { database, key, service } = await fixture(provider([EMPTY_REPLY], prompts), false);
+    const original = {
+      id: crypto.randomUUID(),
+      conversationId: key.id,
+      requestId: crypto.randomUUID(),
+      role: "USER" as const,
+      messageType: "TEXT" as const,
+      content: "Original question",
+      metadata: { projectId: null, turnOptions: { timezone: "UTC" } },
+      createdAt: new Date(1_000),
+    };
+    await database.insert(assistantMessages).values(original);
+    await database.insert(assistantMessages).values({
+      ...original,
+      id: crypto.randomUUID(),
+      requestId: crypto.randomUUID(),
+      content: "Later question must not leak into the recovery",
+      createdAt: original.createdAt,
+    });
+    await service.send(key, { requestId: original.requestId, content: original.content });
+    expect(prompts[0]).toContain("Original question");
+    expect(prompts[0]).not.toContain("Later question must not leak into the recovery");
+  });
+
+  it("lets one retry take over, keeps the original message, and fences out a late reply", async () => {
+    const first = pauseTurn("Old reply");
+    const replacement = pauseTurn("Recovered reply");
+    const { database, repository, key, service } = await fixture(first.ai, false);
+    const recovery = createAssistantService(
+      repository,
+      replacement.ai,
+      loadProjectSnapshot.bind(undefined, database),
+    );
+    const input = { content: "Original request", requestId: crypto.randomUUID() };
+    const firstResult = Promise.allSettled([service.send(key, input)]);
+    try {
+      await first.started;
+      await expect(recovery.send(key, input)).rejects.toMatchObject({ code: "MESSAGE_PENDING" });
+      const [original] = await service.history(key);
+      if (!original) throw new Error("Missing user message");
+      await database
+        .update(assistantTurnLeases)
+        .set({ expiresAt: 0 })
+        .where(eq(assistantTurnLeases.messageId, original.id));
+      const retry = { ...input, content: "Different retry body" };
+      const retries = [recovery.send(key, retry), recovery.send(key, retry)];
+      const recoveredResults = Promise.allSettled(retries);
+      await replacement.started;
+      try {
+        await expect(Promise.race(retries)).rejects.toMatchObject({ code: "MESSAGE_PENDING" });
+        first.release();
+        const [late] = await firstResult;
+        expect(late).toMatchObject({ status: "rejected", reason: { code: "MESSAGE_PENDING" } });
+        expect(await service.history(key)).toEqual([original]);
+      } finally {
+        replacement.release();
+      }
+      const outcomes = await recoveredResults;
+      expect(outcomes.filter(({ status }) => status === "fulfilled")).toHaveLength(1);
+      const complete = await recovery.send(key, input);
+      expect(complete.content).toBe("Recovered reply");
+      expect(await service.history(key)).toEqual([original, complete]);
+    } finally {
+      first.release();
+      replacement.release();
+    }
+  });
+
+  it("recovers legacy user messages that have no reply or lease", async () => {
+    const prompts: string[] = [];
+    const { database, key, service } = await fixture(provider([EMPTY_REPLY], prompts));
+    const original = {
+      id: crypto.randomUUID(),
+      conversationId: key.id,
+      requestId: crypto.randomUUID(),
+      role: "USER" as const,
+      messageType: "TEXT" as const,
+      content: "Saved legacy request",
+      metadata: null,
+      createdAt: new Date(0),
+    };
+    await database.insert(assistantMessages).values(original);
+    const reply = await service.send(key, {
+      requestId: original.requestId,
+      content: "Modified retry",
+    });
+    expect(prompts[0]).toContain(original.content);
+    expect(prompts[0]).not.toContain("Modified retry");
+    expect(prompts[0]).toContain('"project":null');
+    expect(await service.history(key)).toEqual([original, reply]);
+  });
+});
+
+describe("Assistant conversations", () => {
+  it("keeps project-specific history out of a later project's prompt", async () => {
+    const prompts: string[] = [];
+    const { database, key, service, projectId } = await fixture(
+      provider(
+        [{ ...EMPTY_REPLY, text: "Release planning answer with private details" }, EMPTY_REPLY],
+        prompts,
+      ),
+    );
+    const secondProjectId = crypto.randomUUID();
+    const now = new Date();
+    await database.insert(projects).values({
+      id: secondProjectId,
+      ownerId: OWNER,
+      name: "Mobile launch",
+      createdAt: now,
+      updatedAt: now,
+    });
+    await send(service, key, "Only discuss the release planning project");
+    await database.insert(assistantMessages).values({
+      id: crypto.randomUUID(),
+      conversationId: key.id,
+      requestId: crypto.randomUUID(),
+      role: "ASSISTANT",
+      messageType: "TEXT",
+      content: "Legacy project details with unknown scope",
+      metadata: null,
+      createdAt: new Date(0),
+    });
+    await service.update(key, { projectId: secondProjectId });
+    await send(service, key, "Summarize the mobile launch project");
+    expect(prompts[1]).not.toContain("Only discuss the release planning project");
+    expect(prompts[1]).not.toContain("Release planning answer with private details");
+    expect(prompts[1]).not.toContain("Legacy project details with unknown scope");
+    expect(prompts[1]).toContain("Summarize the mobile launch project");
+    expect(projectId).not.toBe(secondProjectId);
+  });
+
+  it("creates, lists, renames, isolates and cascades conversation history without removing a project", async () => {
+    const { database, projectId, key, service } = await fixture(provider([EMPTY_REPLY]));
+    expect((await service.get(key)).projectId).toBe(projectId);
+    expect(await service.list(OTHER)).toEqual([]);
+    const foreign = { ...key, userId: OTHER };
+    await expect(service.create(OTHER, { title: "Foreign", projectId })).rejects.toMatchObject({
+      status: 404,
+    });
+    await expect(service.history(foreign)).rejects.toMatchObject({ status: 404 });
+    await expect(service.update(foreign, { title: "Foreign" })).rejects.toMatchObject({
+      status: 404,
+    });
+    await expect(service.remove(foreign)).rejects.toMatchObject({ status: 404 });
+    await expect(send(service, foreign, "Read the project")).rejects.toMatchObject({ status: 404 });
+    expect((await service.update(key, { title: "Renamed" })).title).toBe("Renamed");
+    await send(service, key, "Summarize the plan");
+    expect(await service.history(key)).toHaveLength(2);
+    await service.remove(key);
+    await expect(service.get(key)).rejects.toMatchObject({ status: 404 });
+    expect(await database.select().from(projects).where(eq(projects.id, projectId))).toHaveLength(
+      1,
+    );
+  });
+
+  it("preserves follow-up context, token usage, and idempotency without a project", async () => {
+    const prompts: string[] = [];
+    const { service, key } = await fixture(provider([EMPTY_REPLY, EMPTY_REPLY], prompts), false);
+    const first = { content: "Plan a launch", requestId: crypto.randomUUID() };
+    const reply = await service.send(key, first);
+    expect(await service.send(key, first)).toEqual(reply);
+    await send(service, key, "What comes next?");
+    expect(prompts).toHaveLength(2);
+    expect(prompts[1]).toContain("Plan a launch");
+    expect(prompts[1]).toContain('"project":null');
+    expect(reply.metadata).toMatchObject({ usage: [{ totalTokens: 42 }] });
+  });
+
+  it("returns older messages with an owned cursor and stable ordering", async () => {
+    const { database, service, key } = await fixture(provider([]));
+    const createdAt = new Date();
+    const rows = Array.from({ length: 54 }, (_, index) => ({
+      id: "history-" + key.id + "-" + String(index).padStart(2, "0"),
+      conversationId: key.id,
+      requestId: crypto.randomUUID(),
+      role: "USER" as const,
+      messageType: "TEXT" as const,
+      content: String(index),
+      createdAt,
+    }));
+    for (let offset = 0; offset < rows.length; offset += 10) {
+      await database.insert(assistantMessages).values(rows.slice(offset, offset + 10));
+    }
+    const newest = await service.history(key);
+    const cursor = newest[0]?.id;
+    expect(newest).toHaveLength(50);
+    expect((await service.history(key, cursor)).map(({ content }) => content)).toEqual([
+      "0",
+      "1",
+      "2",
+      "3",
+    ]);
+    const unrelated = await fixture(provider([]));
+    expect(await unrelated.service.history(unrelated.key, cursor)).toEqual([]);
+  });
+
+  it("records a safe provider failure and permits retry with a new request", async () => {
+    const { service, key } = await fixture(provider([PROVIDER_FAILURE, EMPTY_REPLY]));
+    await expect(send(service, key, "Hello")).rejects.toMatchObject({ status: 429 });
+    expect(await service.history(key)).toContainEqual(
+      expect.objectContaining({ messageType: "ERROR" }),
+    );
+    expect(await send(service, key, "Hello")).toMatchObject({ role: "ASSISTANT" });
+  });
+});
+
+describe("Assistant project tools", () => {
+  it("uses bounded context and the existing progress rules", async () => {
+    const prompts: string[] = [];
+    const { database, projectId, service, key } = await fixture(
+      provider([tool("get_project_progress", {}), EMPTY_REPLY], prompts),
+    );
+    const now = new Date();
+    const sample = Array.from({ length: 34 }, (_, index) => ({
+      id: crypto.randomUUID(),
+      projectId,
+      title: "Sample " + String(index),
+      status: TaskStatus.Todo,
+      createdAt: now,
+      updatedAt: now,
+    }));
+    await database.batch(
+      sample.map((row) => database.insert(tasks).values(row)) as unknown as Parameters<
+        typeof database.batch
+      >[0],
+    );
+    await insertTask({ database, projectId }, TaskStatus.Cancelled);
+    await insertTask({ database, projectId }, TaskStatus.Completed);
+    const response = await send(service, key, "How much progress?");
+    expect(response.metadata).toMatchObject({
+      events: [{ name: "get_project_progress", ok: true }],
+      metrics: { total: 36, completed: 1, cancelled: 1, incomplete: 34, progress: 3 },
+    });
+    expect(prompts[0]?.match(/"title":"Sample /g)?.length).toBeLessThanOrEqual(12);
+  });
+
+  it("handles invalid arguments, missing project context, and loops", async () => {
+    const request = tool("get_task_details", { userId: OTHER, id: "absent" });
+    const linked = await fixture(provider([request, EMPTY_REPLY]));
+    const reply = await send(linked.service, linked.key, "Read task");
+    expect(reply.metadata).toMatchObject({ events: [{ name: "get_task_details", ok: false }] });
+    const unlinked = await fixture(provider([request, request, request, request]), false);
+    await expect(send(unlinked.service, unlinked.key, "Read task")).rejects.toMatchObject({
+      code: "TOOL_LIMIT",
+    });
+  });
+});
+
+describe("Assistant project changes", () => {
+  it("previews undated tasks, confirms once, and stores the result", async () => {
+    const env = await fixture(provider([proposed([task("Draft release notes")])]));
+    const { database, projectId, service, key } = env;
+    const reply = await send(service, key, "Create a task for release notes");
+    const filter = eq(tasks.projectId, projectId);
+    expect(reply.messageType).toBe("ACTION_PROPOSAL");
+    expect(await database.select().from(tasks).where(filter)).toHaveLength(0);
+    const proposalKey = requireProposal(key, reply.id);
+    const [receipt, duplicate] = await Promise.all([
+      service.decide(proposalKey, CONFIRM),
+      service.decide(proposalKey, CONFIRM),
+    ]);
+    expect(duplicate.id).toBe(receipt.id);
+    expect(await database.select().from(tasks).where(filter)).toMatchObject([
+      { title: "Draft release notes", dueDate: null },
+    ]);
+    await expect(service.decide(proposalKey, REJECT)).rejects.toMatchObject({
+      code: "PROPOSAL_RESOLVED",
+    });
+  });
+
+  it("rejects proposals and refuses stale or expired proposals", async () => {
+    const plan = proposed([task("Draft release notes")]);
+    const env = await fixture(provider([plan, plan, plan]));
+    const { database, projectId, service, key } = env;
+    const dismissed = await send(service, key, "Create a task");
+    const rejected = await service.decide(requireProposal(key, dismissed.id), REJECT);
+    expect(rejected.metadata).toMatchObject({ decision: "reject" });
+    const stale = await send(service, key, "Create a task");
+    await insertTask(env);
+    await expect(service.decide(requireProposal(key, stale.id), CONFIRM)).rejects.toMatchObject({
+      code: "STALE_PROPOSAL",
+    });
+    const expired = await send(service, key, "Create a task");
+    await proxy.env.DB.prepare(
+      "UPDATE assistant_messages SET metadata = json_set(metadata, '$.expiresAt', 1) WHERE id = ?",
+    )
+      .bind(expired.id)
+      .run();
+    await expect(service.decide(requireProposal(key, expired.id), CONFIRM)).rejects.toMatchObject({
+      code: "PROPOSAL_EXPIRED",
+    });
+    expect(await database.select().from(tasks).where(eq(tasks.projectId, projectId))).toHaveLength(
+      1,
+    );
+  });
+
+  it("rolls back confirmation when the proposal expires after the service precheck", async () => {
+    const { database, projectId, repository, service, key } = await fixture(
+      provider([proposed([task("Draft release notes")])]),
+    );
+    const proposal = await send(service, key, "Create a task");
+    const decide = repository.decide.bind(repository);
+    vi.spyOn(repository, "decide").mockImplementationOnce(async (receipt, delta) => {
+      await proxy.env.DB.prepare(
+        "UPDATE assistant_messages SET metadata = json_set(metadata, '$.expiresAt', 1) WHERE id = ?",
+      )
+        .bind(proposal.id)
+        .run();
+      await decide(receipt, delta);
+    });
+    await expect(service.decide(requireProposal(key, proposal.id), CONFIRM)).rejects.toMatchObject({
+      code: "PROPOSAL_EXPIRED",
+    });
+    expect(await database.select().from(tasks).where(eq(tasks.projectId, projectId))).toEqual([]);
+    expect(await repository.message(key, "decision:" + proposal.id)).toBeUndefined();
+  });
+
+  it("requires acknowledgment before deleting completed work", async () => {
+    const responses: unknown[] = [];
+    const env = await fixture(provider(responses));
+    const id = await insertTask(env, TaskStatus.Completed);
+    responses.push(proposed([{ kind: "delete_task", id }]));
+    const proposal = await send(env.service, env.key, "Delete the completed authentication task");
+    expect(proposal.metadata).toMatchObject({ changes: [{ completed: true }] });
+    const key = requireProposal(env.key, proposal.id);
+    await expect(env.service.decide(key, CONFIRM)).rejects.toMatchObject({
+      code: "DELETION_CONFIRMATION_REQUIRED",
+    });
+    await env.service.decide(key, { ...CONFIRM, acknowledgeDeletion: true });
+    expect(await env.database.select().from(tasks).where(eq(tasks.id, id))).toHaveLength(0);
+  });
+
+  it("uses the scheduling engine and rolls back the receipt and all changes when a write fails", async () => {
+    const plan = proposed([
+      task("Before failure"),
+      {
+        kind: "create_task",
+        fields: {
+          title: "Scheduled task",
+          startDate: "2026-11-27",
+          estimatedMinutes: 600,
+          calculateDueDate: true,
+        },
+      },
+    ]);
+    const { database, projectId, repository, service, key } = await fixture(provider([plan]));
+    const proposal = await send(service, key, "Schedule both tasks");
+    expect(proposal.metadata).toMatchObject({
+      changes: [{}, { fields: { dueDate: "2026-11-30" } }],
+    });
+    const proposalKey = requireProposal(key, proposal.id);
+    await proxy.env.DB.prepare(
+      "CREATE TRIGGER test_rollback BEFORE INSERT ON tasks WHEN NEW.title = 'Scheduled task' BEGIN SELECT RAISE(ABORT, 'test rollback'); END",
+    ).run();
+    try {
+      await expect(service.decide(proposalKey, CONFIRM)).rejects.toThrow();
+      expect(await repository.message(key, "decision:" + proposalKey.proposalId)).toBeUndefined();
+      expect(
+        await database.select().from(tasks).where(eq(tasks.projectId, projectId)),
+      ).toHaveLength(0);
+    } finally {
+      await proxy.env.DB.prepare("DROP TRIGGER test_rollback").run();
+    }
+    await service.decide(proposalKey, CONFIRM);
+    const scheduled = await database
+      .select()
+      .from(tasks)
+      .where(and(eq(tasks.projectId, projectId), eq(tasks.title, "Scheduled task")));
+    expect(scheduled).toMatchObject([{ startDate: "2026-11-27", dueDate: "2026-11-30" }]);
+  });
+
+  it("schedules after a prerequisite while leaving phase dates independent", async () => {
+    const responses: unknown[] = [];
+    const env = await fixture(provider(responses));
+    const prerequisite = await insertTask(env);
+    await env.database
+      .update(tasks)
+      .set({ startDate: "2026-11-26", dueDate: "2026-11-30" })
+      .where(eq(tasks.id, prerequisite));
+    responses.push(
+      proposed([
+        {
+          kind: "create_phase",
+          fields: { name: "Review", startDate: "2026-11-26", dueDate: "2026-11-27" },
+        },
+        {
+          kind: "create_task",
+          fields: {
+            title: "Resolve dependencies",
+            startDate: "2026-11-27",
+            estimatedMinutes: 600,
+            dependencies: [prerequisite],
+            calculateDueDate: true,
+          },
+        },
+      ]),
+    );
+    const reply = await send(env.service, env.key, "Schedule this work after its prerequisite");
+    expect(reply.metadata).toMatchObject({
+      changes: [
+        { fields: { startDate: "2026-11-26", endDate: "2026-11-27" } },
+        { fields: { startDate: "2026-11-30", dueDate: "2026-12-01" } },
+      ],
+    });
+    await env.service.decide(requireProposal(env.key, reply.id), CONFIRM);
+  });
+
+  it("rejects circular dependencies and foreign task references", async () => {
+    const responses: unknown[] = [];
+    const env = await fixture(provider(responses));
+    const [a, b] = await Promise.all([insertTask(env), insertTask(env)]);
+    responses.push(
+      proposed([
+        { kind: "update_task", id: a, fields: { dependencies: [b] } },
+        { kind: "update_task", id: b, fields: { dependencies: [a] } },
+      ]),
+      proposed([{ kind: "update_task", id: a, fields: { dependencies: ["foreign-task"] } }]),
+    );
+    await expect(send(env.service, env.key, "Connect these tasks")).rejects.toMatchObject({
+      code: "CIRCULAR_DEPENDENCY",
+    });
+    await expect(send(env.service, env.key, "Add a prerequisite")).rejects.toMatchObject({
+      code: "INVALID_DEPENDENCY",
+    });
+  });
+});

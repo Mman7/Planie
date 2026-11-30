@@ -1,6 +1,8 @@
+import { readEventStream } from "@repo/shared";
 import {
   AIProviderError,
   type AIProvider,
+  type StructuredGenerationInput,
   type GeminiGenerateContent,
   type GeminiProvider,
   type TextGenerationInput,
@@ -39,12 +41,6 @@ interface GeminiProviderOptions {
   apiKey?: string;
   model?: string;
   generateContent?: GeminiGenerateContent;
-}
-
-interface StructuredGenerationInput<T> {
-  prompt: string;
-  schema: Record<string, unknown>;
-  parse: (value: unknown) => T;
 }
 
 interface GeminiHttpError extends Error {
@@ -134,7 +130,7 @@ function textFromGeminiResponse(value: unknown): string | undefined {
   if (!Array.isArray(parts)) return undefined;
   const responseParts: unknown[] = parts;
   const textPart = responseParts.find(
-    (part: unknown) => isRecord(part) && typeof part.text === "string",
+    (part: unknown) => isRecord(part) && typeof part.text === "string" && part.thought !== true,
   );
   return isRecord(textPart) && typeof textPart.text === "string" ? textPart.text : undefined;
 }
@@ -251,7 +247,7 @@ async function requestStructuredOutput<T>(
   const controller = new AbortController();
   const timeoutId = setTimeout(() => {
     controller.abort();
-  }, REQUEST_TIMEOUT_MS);
+  }, input.timeoutMs ?? REQUEST_TIMEOUT_MS);
   try {
     const text = await fetchStructuredTextWithFallback(apiKey, models, input, controller.signal);
     return parseStructuredOutput(input, text);
@@ -271,24 +267,22 @@ async function fetchStructuredTextWithFallback<T>(
   let lastError: unknown;
   for (const model of models) {
     try {
-      const response = await fetch(
-        `${GEMINI_API_BASE_URL}/${encodeURIComponent(model)}:generateContent`,
-        {
-          method: "POST",
-          headers: { "content-type": "application/json", "x-goog-api-key": apiKey },
-          body: JSON.stringify({
-            contents: [{ parts: [{ text: input.prompt }] }],
-            generationConfig: {
-              responseMimeType: "application/json",
-              responseSchema: input.schema,
-              temperature: 0.2,
-            },
-          }),
-          signal,
-        },
-      );
+      const response = await fetch(structuredUrl(model, input.stream), {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-goog-api-key": apiKey },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: input.prompt }] }],
+          generationConfig: {
+            responseMimeType: "application/json",
+            responseSchema: input.schema,
+            temperature: 0.2,
+            maxOutputTokens: input.maxOutputTokens,
+          },
+        }),
+        signal,
+      });
       if (!response.ok) throw createGeminiHttpError(response.status);
-      const text = textFromGeminiResponse(JSON.parse(await response.text()) as unknown)?.trim();
+      const text = (await readStructuredText(response, input.onUsage))?.trim();
       if (!text) throw new AIProviderError("INVALID_OUTPUT");
       return text;
     } catch (error: unknown) {
@@ -297,6 +291,51 @@ async function fetchStructuredTextWithFallback<T>(
     }
   }
   throw lastError;
+}
+
+function structuredUrl(model: string, stream?: boolean) {
+  const method = stream ? "streamGenerateContent?alt=sse" : "generateContent";
+  return GEMINI_API_BASE_URL + "/" + encodeURIComponent(model) + ":" + method;
+}
+
+async function readStructuredText(
+  response: Response,
+  onUsage: StructuredGenerationInput<unknown>["onUsage"],
+) {
+  if (!response.headers.get("content-type")?.includes("text/event-stream")) {
+    const payload: unknown = await response.json();
+    reportUsage(payload, onUsage);
+    return textFromGeminiResponse(payload);
+  }
+  if (!response.body) {
+    throw new AIProviderError("INVALID_OUTPUT");
+  }
+  let text = "";
+  let usage: unknown;
+  for await (const { data } of readEventStream(response.body)) {
+    const payload = parseStructuredJson(data);
+    if (isRecord(payload) && isRecord(payload.usageMetadata)) {
+      usage = payload;
+    }
+    text += textFromGeminiResponse(payload) ?? "";
+    if (text.length > 64_000) {
+      throw new AIProviderError("INVALID_OUTPUT");
+    }
+  }
+  reportUsage(usage, onUsage);
+  return text;
+}
+
+function reportUsage(payload: unknown, onUsage: StructuredGenerationInput<unknown>["onUsage"]) {
+  if (!onUsage || !isRecord(payload) || !isRecord(payload.usageMetadata)) {
+    return;
+  }
+  const { promptTokenCount, candidatesTokenCount, totalTokenCount } = payload.usageMetadata;
+  onUsage({
+    inputTokens: typeof promptTokenCount === "number" ? promptTokenCount : undefined,
+    outputTokens: typeof candidatesTokenCount === "number" ? candidatesTokenCount : undefined,
+    totalTokens: typeof totalTokenCount === "number" ? totalTokenCount : undefined,
+  });
 }
 
 function parseStructuredOutput<T>(input: StructuredGenerationInput<T>, text: string): T {

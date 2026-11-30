@@ -159,6 +159,48 @@ describe("createStructuredGeminiProvider", () => {
     expect(String(fetchMock.mock.calls[1]?.[0])).toContain("gemini-3.1-flash-lite");
   });
 
+  it("assembles streamed structured output and reports usage once", async () => {
+    const chunks = [
+      {
+        candidates: [
+          { content: { parts: [{ text: "thought", thought: true }, { text: '{"answer":' }] } },
+        ],
+      },
+      {
+        candidates: [{ content: { parts: [{ text: '"ready"}' }] } }],
+        usageMetadata: { promptTokenCount: 6, candidatesTokenCount: 4, totalTokenCount: 10 },
+      },
+    ];
+    const response = new Response(
+      chunks.map((chunk) => "data: " + JSON.stringify(chunk) + "\n\n").join(""),
+      {
+        headers: { "Content-Type": "text/event-stream" },
+      },
+    );
+    const fetchMock = vi.fn().mockResolvedValue(response);
+    vi.stubGlobal("fetch", fetchMock);
+    const onUsage = vi.fn();
+    const provider = createStructuredGeminiProvider({ apiKey: "private-key" });
+    await expect(
+      provider.generateStructuredOutput({
+        prompt: "Return JSON",
+        schema: { type: "OBJECT" },
+        stream: true,
+        onUsage,
+        parse: (value) => z.object({ answer: z.string() }).parse(value),
+      }),
+    ).resolves.toEqual({ answer: "ready" });
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringContaining(":streamGenerateContent?alt=sse"),
+      expect.anything(),
+    );
+    expect(onUsage).toHaveBeenCalledExactlyOnceWith({
+      inputTokens: 6,
+      outputTokens: 4,
+      totalTokens: 10,
+    });
+  });
+
   it("handles missing configuration without making a request", async () => {
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);

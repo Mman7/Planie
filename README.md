@@ -145,6 +145,15 @@ packages/scheduling-engine
 docs                  Architecture, design, and technology docs
 ```
 
+## Documentation
+
+- [API reference](docs/api-reference.md) — routes, authentication, response format, and request examples.
+- [AI features and development](docs/ai-development.md) — AI project transformations and playground.
+- [Architecture rules](docs/architecture-rules.md) — package boundaries and code organization.
+- [File architecture](docs/file-architectures.md) — responsibilities by folder and module.
+- [Design brief](docs/design.md) — product UI direction and screen requirements.
+- [Tech stack](docs/techstack.md) — technology choices and architecture principles.
+
 ## Production Build and Deployment
 
 Build all workspaces:

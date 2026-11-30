@@ -101,7 +101,12 @@ export function CreateProjectView({
         </label>
         <div className="text-xs font-medium">
           Team size (for AI plan)
-          <Select value={teamSize} onValueChange={setTeamSize}>
+          <Select
+            value={teamSize}
+            onValueChange={(value) => {
+              setTeamSize(value ?? "");
+            }}
+          >
             <SelectTrigger className="mt-2 w-full" aria-label="Team size">
               <SelectValue placeholder="Select team size" />
             </SelectTrigger>

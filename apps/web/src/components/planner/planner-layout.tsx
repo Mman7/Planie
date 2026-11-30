@@ -11,7 +11,6 @@ import {
 } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import {
-  Activity,
   FolderKanban,
   LayoutDashboard,
   ListTodo,
@@ -62,7 +61,7 @@ import { AssistantPanel } from "./assistant-panel";
 const navItems = [
   { id: "dashboard" as View, label: "Workspace", icon: LayoutDashboard },
   { id: "project" as View, label: "My Projects", icon: FolderKanban },
-  { id: "assistant" as View, label: "Inbox", icon: Activity },
+  { id: "assistant" as View, label: "Assistant", icon: Sparkles },
   { id: "create" as View, label: "Templates", icon: ListTodo },
   { id: "settings" as View, label: "Settings", icon: SettingsIcon },
 ];
@@ -544,12 +543,20 @@ function PlannerFrame({
               setMobileAssistantOpen(true);
             }}
           />
-          <div className="mx-auto px-4 py-6 md:px-8 md:py-8">{children}</div>
+          <div
+            className={cn(
+              "mx-auto px-4 py-6 md:px-8 md:py-8",
+              activeView === "assistant" && "h-[calc(100dvh-4rem)] md:h-dvh",
+            )}
+          >
+            {children}
+          </div>
         </main>
         <aside
           className={cn(
             "hidden h-full w-71.5 shrink-0 overflow-hidden border-l border-[#e5e7ef] bg-white xl:block",
             !assistantOpen && "w-14",
+            activeView === "assistant" && "xl:hidden",
           )}
         >
           {assistantOpen ? (

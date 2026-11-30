@@ -32,12 +32,24 @@ export interface GeminiProvider {
   generateText(input: TextGenerationInput): Promise<TextGenerationResult>;
 }
 
+export interface AIUsage {
+  inputTokens?: number;
+  outputTokens?: number;
+  totalTokens?: number;
+}
+
+export interface StructuredGenerationInput<T> {
+  prompt: string;
+  schema: Record<string, unknown>;
+  parse: (value: unknown) => T;
+  timeoutMs?: number;
+  stream?: boolean;
+  maxOutputTokens?: number;
+  onUsage?: (usage: AIUsage) => void;
+}
+
 export interface AIProvider {
-  generateStructuredOutput<T>(input: {
-    prompt: string;
-    schema: Record<string, unknown>;
-    parse: (value: unknown) => T;
-  }): Promise<T>;
+  generateStructuredOutput<T>(input: StructuredGenerationInput<T>): Promise<T>;
 }
 
 export type AIProviderErrorCode =

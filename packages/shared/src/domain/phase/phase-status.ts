@@ -1,4 +1,6 @@
-import { PhaseStatus, TaskStatus, type DomainPhase, type DomainTask } from "../../index";
+import { TaskStatus } from "../task/task-status";
+import { PhaseStatus } from "./phase-status-values";
+import type { DomainPhase, DomainTask } from "../../index";
 
 export function calculatePhaseStatus(
   phase: Pick<DomainPhase, "id" | "isOnHold">,

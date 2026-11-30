@@ -23,6 +23,7 @@ export const projects = sqliteTable(
     startDate: text("start_date"),
     dueDate: text("due_date"),
     archivedAt: integer("archived_at", { mode: "timestamp_ms" }),
+    assistantRevision: integer("assistant_revision").notNull().default(0),
     ...timestamps,
   },
   (table) => [
@@ -174,9 +175,17 @@ export const projectAiProposals = sqliteTable(
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
     originalSnapshot: text("original_snapshot").notNull(),
+    projectRevision: integer("project_revision"),
     proposal: text("proposal").notNull(),
     expiresAt: integer("expires_at").notNull(),
     createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
   },
   (table) => [index("project_ai_proposals_expiry_idx").on(table.expiresAt)],
 );
+
+export const projectAiConfirmationGuards = sqliteTable("project_ai_confirmation_guards", {
+  proposalId: text("proposal_id").primaryKey(),
+  ownerId: text("owner_id").notNull(),
+  projectId: text("project_id").notNull(),
+  projectRevision: integer("project_revision").notNull(),
+});
