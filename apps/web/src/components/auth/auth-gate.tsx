@@ -11,14 +11,17 @@ export function AuthGate({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let active = true;
+    const login = pathname.startsWith("/invite/")
+      ? `/login?next=${encodeURIComponent(pathname)}`
+      : "/login";
     getCurrentUser()
       .then((user) => {
         if (!active) return;
-        if (!user) router.replace("/login");
+        if (!user) router.replace(login);
         else setChecking(false);
       })
       .catch(() => {
-        if (active) router.replace("/login");
+        if (active) router.replace(login);
       });
 
     return () => {

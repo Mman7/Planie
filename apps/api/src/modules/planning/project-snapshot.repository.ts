@@ -1,4 +1,4 @@
-import { and, eq, inArray, notInArray } from "drizzle-orm";
+import { and, eq, getTableColumns, inArray, notInArray } from "drizzle-orm";
 import {
   milestones,
   phases,
@@ -9,6 +9,7 @@ import {
 } from "@repo/database";
 import { TaskStatus } from "@repo/shared";
 import type { ProjectReplacement } from "./project-planning.types";
+import { canAccessProject, projectRole } from "../projects/project-access.repository";
 
 export type ProjectSnapshot = NonNullable<Awaited<ReturnType<typeof loadProjectSnapshot>>>;
 
@@ -169,11 +170,11 @@ export async function loadProjectSnapshot(database: Database, ownerId: string, p
   const ownedProject = database
     .select({ id: projects.id })
     .from(projects)
-    .where(and(eq(projects.id, projectId), eq(projects.ownerId, ownerId)));
+    .where(and(eq(projects.id, projectId), canAccessProject(database, ownerId)));
   const projectQuery = database
-    .select()
+    .select({ ...getTableColumns(projects), accessRole: projectRole(database, ownerId) })
     .from(projects)
-    .where(and(eq(projects.id, projectId), eq(projects.ownerId, ownerId)))
+    .where(and(eq(projects.id, projectId), canAccessProject(database, ownerId)))
     .limit(1);
   // Read the project revision and dependent rows together to obtain a consistent snapshot.
   const [[project], projectPhases, projectTasks, dependencies, projectMilestones] =
@@ -233,6 +234,15 @@ export function projectReplacementStatements(database: Database, input: Replacem
     ...phaseStatements({ database, projectId, phases: replacement.phases, phaseIds, now }),
     ...taskStatements({ database, projectId, tasks: replacement.tasks, taskIds, phaseIds, now }),
     ...dependencyStatements({ database, tasks: replacement.tasks, taskIds, allTaskIds, now }),
+    ...(replacement.newMilestones ?? []).map((item) =>
+      database.insert(milestones).values({
+        ...item,
+        id: crypto.randomUUID(),
+        projectId,
+        createdAt: now,
+        updatedAt: now,
+      }),
+    ),
   ];
 }
 

@@ -1,3 +1,4 @@
+import { ProjectAssigneeSelect } from "./ProjectAssigneeSelect";
 import { useState } from "react";
 import { AlertTriangle, ChevronDown, ChevronRight } from "lucide-react";
 import { Priority, TaskStatus, isTaskOutsidePhaseDates, validateDateRange } from "@repo/shared";
@@ -404,27 +405,14 @@ function CreateTaskMetaRow({
           </SelectContent>
         </Select>
       </label>
-      <label className="block text-sm font-medium">
-        Assignee
-        <Select
-          value={form.assigneeId}
-          onValueChange={(value) => {
-            onPatch({ assigneeId: value ?? UNASSIGNED_USER });
-          }}
-        >
-          <SelectTrigger className="mt-1.5 w-full">
-            <SelectValue>
-              {currentUser?.id === form.assigneeId ? `Myself (${currentUser.name})` : "Unassigned"}
-            </SelectValue>
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value={UNASSIGNED_USER}>Unassigned</SelectItem>
-            {currentUser && (
-              <SelectItem value={currentUser.id}>Myself ({currentUser.name})</SelectItem>
-            )}
-          </SelectContent>
-        </Select>
-      </label>
+      <ProjectAssigneeSelect
+        projectId={form.projectId}
+        currentUser={currentUser}
+        value={form.assigneeId}
+        onChange={(assigneeId) => {
+          onPatch({ assigneeId });
+        }}
+      />
     </div>
   );
 }

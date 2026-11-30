@@ -17,6 +17,7 @@ import {
   calculatePhaseStatus,
   calculateProjectProgress,
   type TaskDependency,
+  type ProjectRole,
 } from "@repo/shared";
 
 export { ApiPriority, ApiProjectStatus, ApiTaskStatus, PhaseStatus };
@@ -25,6 +26,7 @@ enum ProjectDisplayStatus {
   InProgress = "In progress",
   OnTrack = "On track",
   AtRisk = "At risk",
+  Archived = "Archived",
 }
 
 enum ProjectTone {
@@ -47,6 +49,8 @@ export type ApiProject = {
   name: string;
   description: string | null;
   status: ApiProjectStatus;
+  archivedFromStatus?: ApiProjectStatus | null;
+  accessRole?: ProjectRole | null;
   priority: ApiPriority;
   color: string | null;
   startDate: string | null;
@@ -71,6 +75,7 @@ export type ApiTask = {
   projectId: string;
   phaseId: string | null;
   assigneeId: string | null;
+  assigneeName?: string | null;
   title: string;
   description: string | null;
   status: ApiTaskStatus;
@@ -95,6 +100,7 @@ export interface ProjectTransformationResponse {
   proposedProject: {
     project: {
       name: string;
+      newMilestones?: { title: string; description: string | null; dueDate: string }[];
       phases: {
         id: string | null;
         ref?: string | null;
@@ -183,8 +189,24 @@ function getErrorMessage(error: unknown) {
   return error instanceof Error ? error.message : "Unknown network error";
 }
 
-export function listProjects() {
-  return request<{ items: ApiProject[] }>("/api/projects");
+interface ProjectPage {
+  items: ApiProject[];
+  total: number;
+  page: number;
+  limit: number;
+}
+
+export async function listProjects() {
+  const first = await request<ProjectPage>("/api/projects");
+  const projects = new Map(first.items.map((project) => [project.id, project]));
+  const lastPage = Math.ceil(first.total / first.limit);
+  for (let page = first.page + 1; page <= lastPage; page++) {
+    const next = await request<ProjectPage>(
+      `/api/projects?page=${String(page)}&limit=${String(first.limit)}`,
+    );
+    for (const project of next.items) projects.set(project.id, project);
+  }
+  return { items: [...projects.values()] };
 }
 
 export function createProject(input: { name: string; description?: string; dueDate?: string }) {
@@ -201,6 +223,7 @@ export function updateProject(
     description?: string;
     startDate?: string | null;
     dueDate?: string | null;
+    status?: ApiProjectStatus;
   },
 ) {
   return request<ApiProject>(`/api/projects/${projectId}`, {
@@ -331,6 +354,9 @@ export function toProject(
     startDate: project.startDate ?? undefined,
     dueDate: project.dueDate ?? undefined,
     status: projectStatus(project.status),
+    archived: project.status === ApiProjectStatus.Archived,
+    archivedFromStatus: project.archivedFromStatus,
+    accessRole: project.accessRole,
     progress: calculateProjectProgress(mappedTasks),
     tone,
     edited: formatEdited(project.updatedAt),
@@ -362,7 +388,7 @@ export function toTask(task: ApiTask, projectId?: string): Task {
     description: task.description ?? null,
     status: task.status,
     priority: task.priority,
-    assignee: "",
+    assignee: task.assigneeName ?? "",
     position: task.position,
     progress: getTaskProgress(task.status),
     ...toTaskSchedule(task),
@@ -398,9 +424,9 @@ function getTaskProgress(status: ApiTaskStatus) {
 }
 
 function projectStatus(status: ApiProjectStatus): Project["status"] {
+  if (status === ApiProjectStatus.Archived) return ProjectDisplayStatus.Archived;
   if (status === ApiProjectStatus.Completed) return ProjectDisplayStatus.OnTrack;
-  if (status === ApiProjectStatus.OnHold || status === ApiProjectStatus.Archived)
-    return ProjectDisplayStatus.AtRisk;
+  if (status === ApiProjectStatus.OnHold) return ProjectDisplayStatus.AtRisk;
   return ProjectDisplayStatus.InProgress;
 }
 

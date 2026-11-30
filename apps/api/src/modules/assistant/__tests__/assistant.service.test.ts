@@ -1,7 +1,6 @@
-import { readFile, readdir } from "node:fs/promises";
-import { resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { getPlatformProxy, type PlatformProxy } from "wrangler";
+import type { PlatformProxy } from "wrangler";
+import { migrateTestDatabase } from "../../../__tests__/d1-fixture";
 import type { Bindings } from "../../../config/env";
 import {
   assistantMessages,
@@ -22,10 +21,13 @@ import {
 } from "../../ai/types/ai.types";
 import { loadProjectSnapshot } from "../../planning/project-snapshot.repository";
 import { createProjectAiService } from "../../ai/services/project-ai.service";
+import {
+  acceptProjectInvitation,
+  createCollaborationService,
+} from "../../collaboration/collaboration.service";
 import { createAssistantRepository } from "../assistant.repository";
 import { createAssistantService } from "../assistant.service";
 
-const MIGRATIONS = resolve("../../packages/database/drizzle/migrations");
 const PROVIDER_FAILURE = new AIProviderError("RATE_LIMITED");
 const EMPTY_REPLY = { text: "I can help.", tool: "", arguments: "" };
 const CONFIRM = { decision: "confirm" as const, acknowledgeDeletion: false };
@@ -37,17 +39,8 @@ let proxy: PlatformProxy<Pick<Bindings, "DB">>;
 const disposers: (() => Promise<void>)[] = [];
 
 beforeAll(async () => {
-  proxy = await getPlatformProxy({ configPath: "wrangler.jsonc", persist: false });
+  proxy = await migrateTestDatabase();
   disposers.push(() => proxy.dispose());
-  const names = (await readdir(MIGRATIONS)).filter((name) => name.endsWith(".sql")).sort();
-  for (const name of names) {
-    const sql = await readFile(resolve(MIGRATIONS, name), "utf8");
-    const statements = sql
-      .split("--> statement-breakpoint")
-      .map((statement) => statement.trim())
-      .filter(Boolean);
-    await proxy.env.DB.batch(statements.map((statement) => proxy.env.DB.prepare(statement)));
-  }
   const now = new Date();
   await createDatabase(proxy.env.DB)
     .insert(user)
@@ -147,8 +140,20 @@ function requireProposal(key: { userId: string; id: string }, messageId?: string
   return { ...key, proposalId: messageId };
 }
 
-async function transformationFixture() {
+async function grantEditor({
+  database,
+  projectId,
+}: Pick<Awaited<ReturnType<typeof fixture>>, "database" | "projectId">) {
+  const { token } = await createCollaborationService(database, {
+    projectId,
+    actorId: OWNER,
+  }).invite("EDITOR");
+  await acceptProjectInvitation(database, OTHER, token);
+}
+
+async function transformationFixture(asEditor = false) {
   const { database, projectId } = await fixture(provider([]));
+  if (asEditor) await grantEditor({ database, projectId });
   const service = createProjectAiService(
     database,
     provider([
@@ -167,13 +172,47 @@ async function transformationFixture() {
             },
           ],
           tasks: [],
+          newMilestones: asEditor
+            ? [{ title: "Release sign-off", description: null, dueDate: "2026-12-05" }]
+            : undefined,
         },
       },
     ]),
   );
-  const { proposalId } = await service.generate(OWNER, projectId, "Add a review phase");
+  const { proposalId } = await service.generate(
+    asEditor ? OTHER : OWNER,
+    projectId,
+    "Add a review phase",
+  );
   return { database, projectId, service, proposalId };
 }
+
+it("applies a milestone only after an editor confirms the transformation", async () => {
+  const { database, projectId, service, proposalId } = await transformationFixture(true);
+  expect((await loadProjectSnapshot(database, OWNER, projectId))?.milestones).toEqual([]);
+  const result = await service.confirm(OTHER, projectId, proposalId);
+  expect(result?.milestones).toMatchObject([
+    { title: "Release sign-off", dueDate: "2026-12-05", status: "PENDING" },
+  ]);
+});
+
+it("lets an editor confirm an Assistant proposal", async () => {
+  const source = await fixture(provider([proposed([task("Editor task")])]));
+  await grantEditor(source);
+  const { database, projectId, service } = source;
+  const conversation = await service.create(OTHER, { title: "Shared plan", projectId });
+  if (!conversation) throw new Error("Missing test conversation");
+  const key = { userId: OTHER, id: conversation.id };
+  try {
+    const reply = await send(service, key, "Create the editor task");
+    await service.decide(requireProposal(key, reply.id), CONFIRM);
+    expect((await loadProjectSnapshot(database, OWNER, projectId))?.tasks).toMatchObject([
+      { title: "Editor task" },
+    ]);
+  } finally {
+    await service.remove(key);
+  }
+});
 
 function afterNextBatch(
   database: Awaited<ReturnType<typeof fixture>>["database"],

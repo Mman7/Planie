@@ -14,6 +14,7 @@ export function buildProjectTransformationPrompt(context: unknown, instruction: 
     "Return a complete project object matching the JSON schema. Include every existing entity unless the instruction explicitly requests deletion.",
     "The project name is immutable. Preserve it exactly as provided in the project context; never change it, even if the user requests a rename.",
     "Preserve IDs for existing phases and tasks. New phases/tasks use id:null and unique proposal-local ref values.",
+    "Use newMilestones only when the user asks for milestones or requests an initial project plan. Include a title, optional description, and concrete due date for each new milestone. Preserve existing milestones and never duplicate them.",
     "Use phaseId for existing phases or phaseRef for new phases. Dependencies reference existing task IDs or new task ref values.",
     "Preserve completed tasks unless deletion is explicitly requested. Use null for unspecified dates and YYYY-MM-DD for date-only values. Do not invent database IDs, ownership, timestamps, or duplicate tasks.",
     "Preserve every field not covered by the instruction. A missing entity means deletion only when the user explicitly asks to delete, remove, merge, or split it.",

@@ -1,17 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Check, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import {
-  createMockSettingsRepository,
-  SETTINGS_SECTIONS,
-  useSettingsStore,
-  type SettingsSection,
-} from "@/lib/settings";
-import { usePlannerLayout } from "../planner-layout";
+import { SETTINGS_SECTIONS, useSettingsStore, type SettingsSection } from "@/lib/settings";
 import { PageHeader } from "../view-common";
 import { ProfileSettingsSection } from "./sections/profile-settings";
 import { WorkspaceSettingsSection } from "./sections/workspace-settings";
@@ -22,34 +16,12 @@ import { NotificationSettingsSection } from "./sections/notification-settings";
 import { AccountSettingsSection } from "./sections/account-settings";
 
 export function SettingsView() {
-  const { user } = usePlannerLayout();
-  const {
-    loading,
-    saveStatus,
-    saveError,
-    activeSection,
-    setActiveSection,
-    setRepository,
-    loadSettings,
-    isDirty,
-    saveChanges,
-  } = useSettingsStore();
+  const { loading, saveStatus, saveError, activeSection, setActiveSection, isDirty, saveChanges } =
+    useSettingsStore();
 
   const sectionRefs = useRef<Map<SettingsSection, HTMLElement>>(new Map());
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const [isScrollingProgrammatically, setIsScrollingProgrammatically] = useState(false);
-
-  const repository = useMemo(() => {
-    if (!user) return null;
-    return createMockSettingsRepository(user.name, user.email);
-  }, [user]);
-
-  useEffect(() => {
-    if (repository) {
-      setRepository(repository);
-      void loadSettings();
-    }
-  }, [repository, setRepository, loadSettings]);
 
   const registerSection = useCallback((id: SettingsSection, el: HTMLElement | null) => {
     if (el) {

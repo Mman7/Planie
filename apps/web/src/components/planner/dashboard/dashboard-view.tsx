@@ -1,166 +1,140 @@
+import Link from "next/link";
+import { startTransition, useEffect, useState } from "react";
 import { Plus } from "lucide-react";
+import { format, parseISO } from "date-fns";
 import { TaskStatus } from "@repo/shared";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Progress } from "@/components/ui/progress";
 import { getAllProjectTasks, type Project } from "@/lib/planner-types";
-import { PageHeader, SectionTitle, cn, statusClasses } from "../view-common";
+import { useSettingsStore } from "@/lib/settings";
+import { PageHeader, SectionTitle, cn } from "../view-common";
+import { ProjectList } from "../projects/ProjectList";
+import { RecentActivity } from "./RecentActivity";
 
-const toneClasses = {
-  purple: "bg-[#7663c8]",
-  teal: "bg-[#68aaa5]",
-  orange: "bg-[#e2a44e]",
-  pink: "bg-[#ca8aa8]",
-};
+const RECENT_PROJECT_LIMIT = 5;
 
-export function DashboardView({
-  onCreate,
-  onProject,
-  onTask,
-  projects,
-  userName,
-  loading,
-}: {
+interface DashboardProps {
   onCreate: () => void;
-  onProject: (id: string) => void;
-  onTask: (projectId: string, taskId: string) => void;
   projects: Project[];
   userName: string;
   loading: boolean;
-}) {
-  const upcomingTasks = projects
-    .flatMap((project) =>
-      getAllProjectTasks(project).map((task) => ({ task, projectName: project.name })),
-    )
-    .filter(
-      ({ task }) =>
-        task.dueDate &&
-        task.status !== TaskStatus.Cancelled &&
-        task.status !== TaskStatus.Completed,
-    )
-    .slice(0, 4);
+}
+
+export function DashboardView({ onCreate, projects, userName, loading }: DashboardProps) {
+  const [today, setToday] = useState<string | null>(null);
+  const description = useSettingsStore(
+    (state) => state.original?.workspace.description ?? "Pick up where you left off.",
+  );
+
+  useEffect(() => {
+    startTransition(() => {
+      setToday(format(new Date(), "yyyy-MM-dd"));
+    });
+  }, []);
+
   return (
-    <div>
+    <div className="mx-auto max-w-275">
       <PageHeader
         title={`Good morning, ${userName}`}
-        description="Pick up where you left off."
+        description={description}
         action={
-          <Button onClick={onCreate}>
-            <Plus />
-            Create Project
+          <Button onClick={onCreate} className="h-10 rounded-xl px-4">
+            <Plus /> Create project
           </Button>
         }
       />
-      <DashboardStats projects={projects} />
-      <SectionTitle>Recent projects</SectionTitle>
-      <div className="overflow-hidden rounded-lg border border-[#e2e4ec] bg-white">
-        {loading && <DashboardLoading />}
-        {!loading && projects.length === 0 && (
-          <div className="px-4 py-8 text-center">
-            <p className="text-sm font-medium">No projects yet</p>
-            <p className="mt-1 text-sm text-[#77788a]">Create your first project to get started.</p>
-          </div>
-        )}
-        {!loading &&
-          projects.map((project) => (
-            <button
-              key={project.id}
-              onClick={() => {
-                onProject(project.id);
-              }}
-              className="grid w-full grid-cols-[1fr_auto] items-center gap-4 border-b border-[#e5e7ef] px-4 py-3 text-left last:border-0 hover:bg-[#fbfbfe] md:grid-cols-[1fr_150px_165px]"
-            >
-              <div className="flex min-w-0 items-center gap-3">
-                <span className={cn("size-2.5 shrink-0 rounded-full", toneClasses[project.tone])} />
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-medium">{project.name}</p>
-                  <p className="text-xs text-[#858698]">{project.edited}</p>
-                </div>
-              </div>
-              <Badge
-                className={cn(
-                  "hidden justify-self-start font-normal md:inline-flex",
-                  statusClasses[project.status],
-                )}
-              >
-                {project.status}
-              </Badge>
-              <div className="flex items-center gap-3">
-                <Progress value={project.progress} className="h-1.5 w-24 bg-[#eef0f5]" />
-                <span className="w-8 text-right text-xs text-[#858698]">{project.progress}%</span>
-              </div>
-            </button>
-          ))}
-      </div>
-      <div className="mt-6 grid gap-5 lg:grid-cols-[1fr_1fr]">
-        <div>
-          <SectionTitle>Upcoming tasks</SectionTitle>
-          <div className="overflow-hidden rounded-lg border border-[#e2e4ec] bg-white">
-            {upcomingTasks.map(({ task, projectName }) => (
-              <button
-                key={task.id}
-                type="button"
-                onClick={() => {
-                  onTask(task.projectId, task.id);
-                }}
-                className="flex w-full items-center justify-between gap-3 border-b border-[#e5e7ef] px-4 py-3 text-left last:border-0 hover:bg-[#fbfbfe]"
-              >
-                <div className="min-w-0">
-                  <p className="truncate text-sm">{task.name}</p>
-                  <p className="truncate text-xs text-[#858698]">{projectName}</p>
-                </div>
-                <span className="shrink-0 text-xs text-[#77788a]">{task.dueDate}</span>
-              </button>
-            ))}
-            {upcomingTasks.length === 0 && (
-              <p className="px-4 py-3 text-sm text-[#77788a]">No upcoming tasks.</p>
-            )}
-          </div>
+      <DashboardStats projects={projects} today={today} />
+      <section aria-label="Recent projects" className="mb-7">
+        <div className="mb-2 flex items-baseline justify-between gap-4">
+          <h2 className="text-sm font-semibold">Recent projects</h2>
+          <Link
+            href="/projects"
+            className="rounded text-sm font-medium text-primary hover:underline"
+          >
+            View all projects
+          </Link>
         </div>
-        <div>
-          <SectionTitle>Recent activity</SectionTitle>
-          <div className="overflow-hidden rounded-lg border border-[#e2e4ec] bg-white">
-            <p className="px-4 py-3 text-sm text-[#77788a]">No recent activity.</p>
-          </div>
-        </div>
+        <ProjectList projects={projects.slice(0, RECENT_PROJECT_LIMIT)} loading={loading} />
+      </section>
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,5fr)_minmax(0,3fr)]">
+        <UpcomingTasks projects={projects} today={today} />
+        <RecentActivity />
       </div>
     </div>
   );
 }
 
-function DashboardStats({ projects }: { projects: Project[] }) {
-  const tasks = projects
-    .flatMap((project) => getAllProjectTasks(project))
+function DashboardStats({ projects, today }: { projects: Project[]; today: string | null }) {
+  const activeProjects = projects.filter((project) => !project.archived);
+  const tasks = activeProjects
+    .flatMap(getAllProjectTasks)
     .filter((task) => task.status !== TaskStatus.Cancelled);
-  const completedTasks = tasks.filter((task) => task.status === TaskStatus.Completed).length;
-  const overdueTasks = tasks.filter(
-    (task) =>
-      task.status !== TaskStatus.Completed && task.dueDate && new Date(task.dueDate) < new Date(),
-  ).length;
+  const completed = tasks.filter((task) => task.status === TaskStatus.Completed).length;
+  const overdue = today
+    ? tasks.filter(
+        (task) => task.status !== TaskStatus.Completed && task.dueDate && task.dueDate < today,
+      ).length
+    : null;
   const stats = [
-    ["Active projects", projects.filter((project) => project.status !== "At risk").length],
-    ["Active tasks", tasks.length - completedTasks],
-    ["Completed tasks", completedTasks],
-    ["Overdue tasks", overdueTasks],
-  ] as const;
+    { label: "Active projects", value: activeProjects.length },
+    { label: "Active tasks", value: tasks.length - completed },
+    { label: "Completed tasks", value: completed },
+    { label: "Overdue tasks", value: overdue, urgent: overdue !== null && overdue > 0 },
+  ];
   return (
-    <div className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-4">
-      {stats.map(([label, value]) => (
-        <div key={label} className="rounded-lg border border-[#e2e4ec] bg-white px-4 py-3">
-          <p className="text-xs text-[#77788a]">{label}</p>
-          <p className="mt-1 text-2xl font-semibold tracking-tight">{value}</p>
+    <dl className="mb-7 grid grid-cols-2 gap-px overflow-hidden rounded-2xl border border-[#e3ddef] bg-[#e3ddef] lg:grid-cols-4">
+      {stats.map(({ label, value, urgent }) => (
+        <div key={label} className="bg-white px-4 py-4 sm:px-5">
+          <dt className="text-xs text-[#6b637d]">{label}</dt>
+          <dd className={cn("mt-1 text-2xl font-semibold tabular-nums", urgent && "text-red-700")}>
+            {value ?? "—"}
+          </dd>
         </div>
       ))}
-    </div>
+    </dl>
   );
 }
 
-function DashboardLoading() {
+function UpcomingTasks({ projects, today }: { projects: Project[]; today: string | null }) {
+  const upcoming = projects
+    .filter((project) => !project.archived)
+    .flatMap((project) =>
+      getAllProjectTasks(project).map((task) => ({ task, projectName: project.name })),
+    )
+    .flatMap(({ task, projectName }) =>
+      today && task.dueDate && task.dueDate >= today
+        ? [{ task, projectName, due: task.dueDate }]
+        : [],
+    )
+    .filter(
+      ({ task }) => task.status !== TaskStatus.Cancelled && task.status !== TaskStatus.Completed,
+    )
+    .sort((a, b) => a.due.localeCompare(b.due))
+    .slice(0, 4);
   return (
-    <div className="space-y-3 px-4 py-4">
-      <div className="h-4 w-2/3 animate-pulse rounded bg-[#eef0f5]" />
-      <div className="h-4 w-1/2 animate-pulse rounded bg-[#eef0f5]" />
-      <div className="h-4 w-3/5 animate-pulse rounded bg-[#eef0f5]" />
-    </div>
+    <section>
+      <SectionTitle>Upcoming tasks</SectionTitle>
+      <div className="divide-y divide-[#eee9f3] overflow-hidden rounded-2xl border border-[#e3ddef] bg-white">
+        {upcoming.map(({ task, projectName, due }) => (
+          <Link
+            key={task.id}
+            href={`/project?id=${encodeURIComponent(task.projectId)}&task=${encodeURIComponent(task.id)}`}
+            className="flex items-center justify-between gap-3 px-4 py-3.5 text-sm hover:bg-[#faf8fe]"
+          >
+            <span className="min-w-0">
+              <span className="block truncate font-medium">{task.name}</span>
+              <span className="block truncate text-xs text-[#6b637d]">{projectName}</span>
+            </span>
+            <time dateTime={due} className="shrink-0 text-xs text-[#6b637d]">
+              {format(parseISO(due), "MMM d")}
+            </time>
+          </Link>
+        ))}
+        {upcoming.length === 0 && (
+          <p className="px-4 py-5 text-sm text-[#6b637d]">
+            {today ? "No upcoming tasks." : "Loading upcoming tasks…"}
+          </p>
+        )}
+      </div>
+    </section>
   );
 }

@@ -28,6 +28,12 @@ export class NotFoundError extends AppError {
   }
 }
 
+export class ForbiddenError extends AppError {
+  public constructor(message: string) {
+    super("PROJECT_ACCESS_DENIED", message, 403);
+  }
+}
+
 export class ConflictError extends AppError {
   public constructor(code: string, message: string) {
     super(code, message, 409);

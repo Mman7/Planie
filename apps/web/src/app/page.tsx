@@ -12,14 +12,6 @@ export default function DashboardPage() {
       onCreate={() => {
         router.push("/create");
       }}
-      onProject={(id) => {
-        router.push(`/project?id=${encodeURIComponent(id)}`);
-      }}
-      onTask={(projectId, taskId) => {
-        router.push(
-          `/project?id=${encodeURIComponent(projectId)}&task=${encodeURIComponent(taskId)}`,
-        );
-      }}
       projects={projects}
       userName={user?.name ?? "there"}
       loading={loading}

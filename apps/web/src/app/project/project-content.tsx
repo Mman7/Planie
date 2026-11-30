@@ -1,16 +1,36 @@
 "use client";
 
 import { useEffect } from "react";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
+import { ArrowLeft } from "lucide-react";
 import { ProjectView } from "@/components/planner/project/project-view";
 import { usePlannerLayout } from "@/components/planner/planner-layout";
 
 export function ProjectContent() {
+  return (
+    <>
+      <Link
+        href="/projects"
+        className="mb-3 inline-flex min-h-11 items-center gap-2 rounded-lg px-2 text-sm font-medium text-muted-foreground hover:bg-white hover:text-primary focus-visible:outline-2 focus-visible:outline-primary"
+      >
+        <ArrowLeft aria-hidden="true" className="size-4" />
+        Back to My Projects
+      </Link>
+      <ProjectDetails />
+    </>
+  );
+}
+
+function ProjectDetails() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const {
     project,
     projects,
+    loading,
+    projectLoadError,
+    resumeProjectId,
     user,
     projectTab,
     selectProject,
@@ -31,6 +51,7 @@ export function ProjectContent() {
   } = usePlannerLayout();
   const projectId = searchParams.get("id");
   const taskId = searchParams.get("task");
+  const needsSelection = !projectId && !resumeProjectId;
 
   useEffect(() => {
     if (projectId) {
@@ -38,6 +59,17 @@ export function ProjectContent() {
     }
   }, [projectId, selectProject]);
 
+  useEffect(() => {
+    if (needsSelection && user && !loading && !projectLoadError) router.replace("/projects");
+  }, [loading, needsSelection, projectLoadError, router, user]);
+
+  if (loading || !user) return <p role="status">Loading project…</p>;
+  if (needsSelection)
+    return <p role="status">{projectLoadError ?? "Opening your project list…"}</p>;
+  if (projectId && projectId !== project.id) {
+    if (projects.some(({ id }) => id === projectId)) return <p role="status">Loading project…</p>;
+    return <p role="alert">{projectLoadError ?? "This project is unavailable."}</p>;
+  }
   return (
     <ProjectView
       project={project}

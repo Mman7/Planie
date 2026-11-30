@@ -1,4 +1,5 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
+import { setTimeout as delay } from "node:timers/promises";
 import type { ChatMessage, Conversation } from "../src/components/planner/assistant/assistant-api";
 
 const PATH = "/api/assistant/conversations";
@@ -28,9 +29,10 @@ const PROPOSAL: ChatMessage = {
   },
 };
 
-function respond(route: Route, data: unknown, status = 200) {
+async function respond(route: Route, data: unknown, status = 200) {
   const headers = {
-    "Access-Control-Allow-Origin": "http://localhost:3015",
+    "Access-Control-Allow-Origin":
+      (await route.request().headerValue("origin")) ?? "http://localhost:3015",
     "Access-Control-Allow-Credentials": "true",
     "Access-Control-Allow-Headers": "content-type",
     "Access-Control-Allow-Methods": "GET, POST, PATCH, DELETE, OPTIONS",
@@ -51,6 +53,56 @@ function projectRoutes(path: string) {
   return [];
 }
 
+test("device preferences survive reload and stay separate for each user", async ({ page }) => {
+  let userId = "tester";
+  let calls = 0;
+  await page.route("http://localhost:8787/api/**", async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (route.request().method() === "OPTIONS") {
+      await respond(route, null, 204);
+    } else if (path === "/api/auth/me") {
+      await respond(route, { user: { id: userId, name: "Tester", email: "test@example.test" } });
+    } else if (path === "/api/ai/playground") {
+      calls++;
+      await respond(route, { text: "OK" });
+    } else {
+      await respond(route, projectRoutes(path));
+    }
+  });
+  await page.goto("/settings");
+  const workspaceName = page.getByRole("textbox", { name: "Name", exact: true });
+  await workspaceName.fill("Device workspace");
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByRole("button", { name: "Changes saved" })).toBeVisible();
+  await page.reload();
+  await expect(workspaceName).toHaveValue("Device workspace");
+  await page.getByRole("button", { name: "Check connection" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Connected" })).toBeVisible();
+  expect(calls).toBe(1);
+  userId = "another-tester";
+  await page.reload();
+  await expect(workspaceName).toHaveValue("My Workspace");
+});
+
+test("a viewer can read a shared project without seeing editing actions", async ({ page }) => {
+  await page.route("http://localhost:8787/api/**", async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (route.request().method() === "OPTIONS") {
+      await respond(route, null, 204);
+    } else if (path === "/api/projects") {
+      await respond(route, { items: [{ ...PROJECT, accessRole: "VIEWER" }] });
+    } else {
+      await respond(route, projectRoutes(path));
+    }
+  });
+  await page.goto(`/project?id=${PROJECT.id}`);
+  await expect(page.getByText("Viewer · Read only")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Milestones" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Add task" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Add milestone" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Restore project" })).toHaveCount(0);
+});
+
 async function mockDecision(route: Route, messages: ChatMessage[]) {
   const receipt: ChatMessage = {
     id: "decision-1",
@@ -66,7 +118,10 @@ async function mockDecision(route: Route, messages: ChatMessage[]) {
 
 async function mockMessages(route: Route, messages: ChatMessage[]) {
   if (route.request().method() === "GET") {
-    await respond(route, messages);
+    const snapshot = [...messages];
+    // Let the first history response arrive after the send response.
+    if (snapshot.length === 0) await delay(750);
+    await respond(route, snapshot);
     return;
   }
   const request = route.request();
@@ -94,7 +149,8 @@ async function mockMessages(route: Route, messages: ChatMessage[]) {
   await route.fulfill({
     status: 200,
     headers: {
-      "Access-Control-Allow-Origin": "http://localhost:3015",
+      "Access-Control-Allow-Origin":
+        (await request.headerValue("origin")) ?? "http://localhost:3015",
       "Access-Control-Allow-Credentials": "true",
       "Content-Type": "text/event-stream",
     },
@@ -153,7 +209,7 @@ async function mockAssistant(page: Page) {
   });
 }
 
-test("reviews, confirms, and reopens an Assistant conversation", async ({ page }) => {
+test("reviews, confirms, and reopens an Assistant conversation", async ({ page, isMobile }) => {
   await mockAssistant(page);
   await page.goto("/assistant");
   await expect(
@@ -180,11 +236,13 @@ test("reviews, confirms, and reopens an Assistant conversation", async ({ page }
   await page.getByRole("textbox", { name: "Conversation title" }).fill("Release follow-up");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await page.reload();
+  if (isMobile) await page.getByRole("button", { name: "Conversation history" }).click();
   await page.getByRole("button", { name: "Release follow-up" }).click();
   await expect(page.getByText("Changes applied", { exact: true })).toBeVisible();
   page.once("dialog", (dialog) => {
     void dialog.accept();
   });
   await page.getByRole("button", { name: "Delete conversation" }).click();
+  if (isMobile) await page.getByRole("button", { name: "Conversation history" }).click();
   await expect(page.getByText("No conversations yet.")).toBeVisible();
 });

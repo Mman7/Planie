@@ -128,7 +128,12 @@ export function AssistantPanel({ project, onClose }: { project: Project; onClose
     response: unknown;
   } | null>(null);
   const [busy, setBusy] = useState(false);
-  const blocked = !project.id || busy || pending !== null;
+  const blocked =
+    !project.id ||
+    project.archived === true ||
+    project.accessRole === "VIEWER" ||
+    busy ||
+    pending !== null;
 
   const addMessage = (role: AssistantMessage["role"], text: string) => {
     setMessages((current) => [...current, { id: crypto.randomUUID(), role, text }]);
@@ -224,6 +229,12 @@ export function AssistantPanel({ project, onClose }: { project: Project; onClose
                   <span className="shrink-0 text-[#77788a]">
                     {formatProposalDate(task.startDate)} - {formatProposalDate(task.dueDate)}
                   </span>
+                </div>
+              ))}
+              {pending.proposedProject.project.newMilestones?.map((item) => (
+                <div key={`${item.title}:${item.dueDate}`} className="flex justify-between gap-3">
+                  <span>Milestone: {item.title}</span>
+                  <span>{formatProposalDate(item.dueDate)}</span>
                 </div>
               ))}
             </div>

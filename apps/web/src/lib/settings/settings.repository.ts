@@ -1,24 +1,12 @@
-import type {
-  AIProviderSettings,
-  AIProviderType,
-  CalendarSettings,
-  NotificationSettings,
-  ProfileSettings,
-  Settings,
-  WorkingTimeSettings,
-  WorkspaceSettings,
-} from "./settings.types";
+import { request } from "../api";
+import { updateDisplayName, type CurrentUser } from "../auth";
+import { settingsSchema } from "./settings.schema";
+import type { Settings } from "./settings.types";
 
 export interface SettingsRepository {
-  getSettings(): Promise<Settings>;
-  updateProfile(input: Partial<ProfileSettings>): Promise<ProfileSettings>;
-  updateWorkspace(input: Partial<WorkspaceSettings>): Promise<WorkspaceSettings>;
-  updateWorkingTime(input: Partial<WorkingTimeSettings>): Promise<WorkingTimeSettings>;
-  updateCalendar(input: Partial<CalendarSettings>): Promise<CalendarSettings>;
-  updateNotifications(input: Partial<NotificationSettings>): Promise<NotificationSettings>;
-  getAIProviderStatus(): Promise<AIProviderSettings>;
-  connectAIProvider(provider: AIProviderType, apiKey: string): Promise<AIProviderSettings>;
-  disconnectAIProvider(): Promise<AIProviderSettings>;
+  getSettings(): Settings;
+  saveSettings(input: Settings): Promise<Settings>;
+  checkGemini(): Promise<void>;
 }
 
 function getDetectedTimezone(): string {
@@ -56,10 +44,6 @@ function createDefaultSettings(name: string, email: string): Settings {
       showTaskStartDates: true,
       showTaskDueDates: true,
     },
-    aiProvider: {
-      provider: null,
-      connectionStatus: "NOT_CONFIGURED",
-    },
     notifications: {
       dueDateRemindersEnabled: true,
       reminderDaysBefore: [0, 1],
@@ -67,74 +51,45 @@ function createDefaultSettings(name: string, email: string): Settings {
       weeklySummaryDay: 0,
       weeklySummaryTime: "09:00",
       inAppEnabled: true,
-      emailEnabled: false,
     },
   };
 }
 
-async function simulateDelay(ms = 400): Promise<void> {
-  await new Promise<void>((resolve) => {
-    setTimeout(resolve, ms);
-  });
-}
+const preferencesSchema = settingsSchema.omit({ profile: true });
 
-export function createMockSettingsRepository(
-  userName: string,
-  userEmail: string,
-): SettingsRepository {
-  let stored: Settings = createDefaultSettings(userName, userEmail);
+export function createDeviceSettingsRepository(user: CurrentUser): SettingsRepository {
+  const key = `planie.preferences.v1.${user.id}`;
+  let profile = { name: user.name, email: user.email };
+
+  const readPreferences = () => {
+    try {
+      const raw = window.localStorage.getItem(key);
+      return raw ? preferencesSchema.safeParse(JSON.parse(raw)).data : undefined;
+    } catch {
+      return undefined;
+    }
+  };
 
   return {
-    async getSettings() {
-      await simulateDelay(300);
-      return structuredClone(stored);
+    getSettings() {
+      return { ...createDefaultSettings(profile.name, profile.email), ...readPreferences() };
     },
 
-    async updateProfile(input) {
-      await simulateDelay();
-      stored = { ...stored, profile: { ...stored.profile, ...input } };
-      return structuredClone(stored.profile);
+    async saveSettings(input) {
+      const { profile: validatedProfile, ...preferences } = settingsSchema.parse(input);
+      if (validatedProfile.name !== profile.name) {
+        await updateDisplayName(validatedProfile.name);
+        profile = { ...profile, name: validatedProfile.name };
+      }
+      window.localStorage.setItem(key, JSON.stringify(preferences));
+      return { ...preferences, profile };
     },
 
-    async updateWorkspace(input) {
-      await simulateDelay();
-      stored = { ...stored, workspace: { ...stored.workspace, ...input } };
-      return structuredClone(stored.workspace);
-    },
-
-    async updateWorkingTime(input) {
-      await simulateDelay();
-      stored = { ...stored, workingTime: { ...stored.workingTime, ...input } };
-      return structuredClone(stored.workingTime);
-    },
-
-    async updateCalendar(input) {
-      await simulateDelay();
-      stored = { ...stored, calendar: { ...stored.calendar, ...input } };
-      return structuredClone(stored.calendar);
-    },
-
-    async updateNotifications(input) {
-      await simulateDelay();
-      stored = { ...stored, notifications: { ...stored.notifications, ...input } };
-      return structuredClone(stored.notifications);
-    },
-
-    async getAIProviderStatus() {
-      await simulateDelay(200);
-      return structuredClone(stored.aiProvider);
-    },
-
-    async connectAIProvider(provider) {
-      await simulateDelay(1200);
-      stored = { ...stored, aiProvider: { provider, connectionStatus: "CONNECTED" } };
-      return structuredClone(stored.aiProvider);
-    },
-
-    async disconnectAIProvider() {
-      await simulateDelay(600);
-      stored = { ...stored, aiProvider: { provider: null, connectionStatus: "NOT_CONFIGURED" } };
-      return structuredClone(stored.aiProvider);
+    async checkGemini() {
+      await request("/api/ai/playground", {
+        method: "POST",
+        body: JSON.stringify({ prompt: "Reply with OK.", maxOutputTokens: 64 }),
+      });
     },
   };
 }

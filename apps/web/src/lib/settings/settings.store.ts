@@ -1,12 +1,7 @@
 "use client";
 
 import { create } from "zustand";
-import type {
-  AIProviderSettings,
-  AIProviderType,
-  Settings,
-  SettingsSection,
-} from "./settings.types";
+import type { AIConnectionStatus, Settings, SettingsSection } from "./settings.types";
 import type { SettingsRepository } from "./settings.repository";
 
 type SaveStatus = "idle" | "saving" | "success" | "error";
@@ -18,19 +13,14 @@ interface SettingsState {
   saveStatus: SaveStatus;
   saveError: string | null;
   activeSection: SettingsSection;
-  aiProvider: AIProviderSettings | null;
+  geminiStatus: AIConnectionStatus;
   repository: SettingsRepository | null;
-
-  setRepository: (repo: SettingsRepository) => void;
+  loadSettings: (repository: SettingsRepository) => void;
   setActiveSection: (section: SettingsSection) => void;
-  loadSettings: () => Promise<void>;
   updateDraft: <K extends keyof Settings>(section: K, value: Partial<Settings[K]>) => void;
   isDirty: () => boolean;
-  getDirtySections: () => (keyof Settings)[];
   saveChanges: () => Promise<void>;
-  resetDraft: () => void;
-  connectProvider: (provider: AIProviderType, apiKey: string) => Promise<void>;
-  disconnectProvider: () => Promise<void>;
+  checkGemini: () => Promise<void>;
 }
 
 export const useSettingsStore = create<SettingsState>((set, get) => ({
@@ -40,144 +30,73 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   saveStatus: "idle",
   saveError: null,
   activeSection: "profile",
-  aiProvider: null,
+  geminiStatus: "UNCHECKED",
   repository: null,
 
-  setRepository: (repo) => {
-    set({ repository: repo });
+  loadSettings(repository) {
+    set({
+      repository,
+      loading: true,
+      original: null,
+      draft: null,
+      saveStatus: "idle",
+      saveError: null,
+      geminiStatus: "UNCHECKED",
+    });
+    const settings = repository.getSettings();
+    set({ original: settings, draft: structuredClone(settings), loading: false });
   },
 
-  setActiveSection: (section) => {
-    set({ activeSection: section });
+  setActiveSection: (activeSection) => {
+    set({ activeSection });
   },
 
-  loadSettings: async () => {
-    const { repository } = get();
-    if (!repository) return;
-    set({ loading: true });
-    try {
-      const settings = await repository.getSettings();
-      const aiProvider = await repository.getAIProviderStatus();
-      set({
-        original: settings,
-        draft: structuredClone(settings),
-        aiProvider,
-        loading: false,
-      });
-    } catch {
-      set({ loading: false });
-    }
-  },
-
-  updateDraft: (section, value) => {
-    const { draft } = get();
+  updateDraft(section, value) {
+    const { draft, saveStatus } = get();
     if (!draft) return;
     set({
       draft: { ...draft, [section]: { ...draft[section], ...value } },
-      saveStatus: "idle",
+      saveStatus: saveStatus === "saving" ? "saving" : "idle",
       saveError: null,
     });
   },
 
-  isDirty: () => {
+  isDirty() {
     const { original, draft } = get();
-    if (!original || !draft) return false;
     return JSON.stringify(original) !== JSON.stringify(draft);
   },
 
-  getDirtySections: () => {
-    const { original, draft } = get();
-    if (!original || !draft) return [];
-    const sections: (keyof Settings)[] = [
-      "profile",
-      "workspace",
-      "workingTime",
-      "calendar",
-      "notifications",
-      "aiProvider",
-    ];
-    return sections.filter((key) => JSON.stringify(original[key]) !== JSON.stringify(draft[key]));
-  },
-
-  saveChanges: async () => {
-    const { repository, draft, getDirtySections } = get();
-    if (!repository || !draft) return;
-    const dirty = getDirtySections();
-    if (dirty.length === 0) return;
-
+  async saveChanges() {
+    const { repository, draft, saveStatus, isDirty } = get();
+    if (!repository || !draft || saveStatus === "saving" || !isDirty()) return;
     set({ saveStatus: "saving", saveError: null });
-    const errors: string[] = [];
-
-    for (const section of dirty) {
-      try {
-        switch (section) {
-          case "profile":
-            await repository.updateProfile(draft.profile);
-            break;
-          case "workspace":
-            await repository.updateWorkspace(draft.workspace);
-            break;
-          case "workingTime":
-            await repository.updateWorkingTime(draft.workingTime);
-            break;
-          case "calendar":
-            await repository.updateCalendar(draft.calendar);
-            break;
-          case "notifications":
-            await repository.updateNotifications(draft.notifications);
-            break;
-          case "aiProvider":
-            break;
-        }
-      } catch (err) {
-        const message = err instanceof Error ? err.message : "Unknown error";
-        errors.push(`${section}: ${message}`);
-      }
-    }
-
-    if (errors.length > 0) {
-      set({ saveStatus: "error", saveError: errors.join("; ") });
-    } else {
+    try {
+      const saved = await repository.saveSettings(draft);
+      if (get().repository !== repository) return;
+      const currentDraft = get().draft;
       set({
-        original: structuredClone(draft),
+        original: saved,
+        draft: currentDraft === draft ? structuredClone(saved) : currentDraft,
         saveStatus: "success",
-        saveError: null,
       });
-      setTimeout(() => {
-        const current = get();
-        if (current.saveStatus === "success") {
-          set({ saveStatus: "idle" });
-        }
-      }, 2000);
+    } catch (error) {
+      if (get().repository !== repository) return;
+      set({
+        saveStatus: "error",
+        saveError: error instanceof Error ? error.message : "Unable to save settings",
+      });
     }
   },
 
-  resetDraft: () => {
-    const { original } = get();
-    if (!original) return;
-    set({ draft: structuredClone(original), saveStatus: "idle", saveError: null });
-  },
-
-  connectProvider: async (provider, apiKey) => {
-    const { repository } = get();
-    if (!repository) return;
-    set({ aiProvider: { provider, connectionStatus: "CHECKING" } });
+  async checkGemini() {
+    const { repository, geminiStatus } = get();
+    if (!repository || geminiStatus === "CHECKING") return;
+    set({ geminiStatus: "CHECKING" });
     try {
-      const result = await repository.connectAIProvider(provider, apiKey);
-      set({ aiProvider: result });
+      await repository.checkGemini();
+      if (get().repository === repository) set({ geminiStatus: "CONNECTED" });
     } catch {
-      set({ aiProvider: { provider, connectionStatus: "FAILED" } });
-    }
-  },
-
-  disconnectProvider: async () => {
-    const { repository } = get();
-    if (!repository) return;
-    try {
-      const result = await repository.disconnectAIProvider();
-      set({ aiProvider: result });
-    } catch {
-      /* keep current state */
+      if (get().repository === repository) set({ geminiStatus: "FAILED" });
     }
   },
 }));

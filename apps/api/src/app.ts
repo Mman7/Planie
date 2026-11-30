@@ -8,7 +8,20 @@ import { getCurrentUser } from "./modules/auth/auth.controller";
 import { createRequestAuth } from "./modules/auth/auth";
 import { projectRoutes } from "./modules/projects/project.routes";
 import { planningRoutes } from "./modules/planning/planning.routes";
+import { milestoneRoutes } from "./modules/planning/milestone.routes";
+import { commentRoutes } from "./modules/planning/comment.routes";
+import { labelRoutes } from "./modules/planning/label.routes";
+import { timeEntryRoutes } from "./modules/planning/time-entry.routes";
+import { templateRoutes } from "./modules/templates/template.routes";
+import {
+  collaborationRoutes,
+  invitationRoutes,
+} from "./modules/collaboration/collaboration.routes";
+import { accountRoutes } from "./modules/auth/account.routes";
+import { inboxRoutes } from "./modules/inbox/inbox.routes";
 import { aiPlaygroundRoutes } from "./modules/ai/routes/ai-playground.routes";
+
+const PROJECT_API = "/api/projects";
 
 export function createApp() {
   const app = new Hono<AppEnv>();
@@ -39,8 +52,17 @@ export function createApp() {
   app.on(["GET", "POST"], "/api/auth/*", (c) => {
     return createRequestAuth(c.env).handler(c.req.raw);
   });
-  app.route("/api/projects", projectRoutes);
-  app.route("/api/projects", planningRoutes);
+  app.route(PROJECT_API, projectRoutes);
+  app.route(PROJECT_API, planningRoutes);
+  app.route(PROJECT_API, milestoneRoutes);
+  app.route(PROJECT_API, commentRoutes);
+  app.route(PROJECT_API, labelRoutes);
+  app.route(PROJECT_API, timeEntryRoutes);
+  app.route("/api/templates", templateRoutes);
+  app.route(PROJECT_API, collaborationRoutes);
+  app.route("/api/invitations", invitationRoutes);
+  app.route("/api/account", accountRoutes);
+  app.route("/api/inbox", inboxRoutes);
   app.route("/api/ai", aiPlaygroundRoutes);
   app.route("/api/assistant", assistantRoutes);
 

@@ -1,6 +1,6 @@
 import { taskStatusSchema } from "../planning/planning.validation";
-import { Priority, TaskStatus, validatePhaseDateRange } from "@repo/shared";
-import { ConflictError } from "../../lib/errors";
+import { isProjectArchived, Priority, TaskStatus, validatePhaseDateRange } from "@repo/shared";
+import { ConflictError, ForbiddenError } from "../../lib/errors";
 import type {
   PhaseChange,
   PhaseRow,
@@ -139,6 +139,10 @@ export function buildProjectDelta(
   input: ProposalInput,
   workingTime?: WorkingTime,
 ): ProjectDelta {
+  if (record.project.accessRole === "VIEWER")
+    throw new ForbiddenError("Viewers cannot change the plan");
+  if (isProjectArchived(record.project.status))
+    throw new ConflictError("PROJECT_ARCHIVED", "Restore the project before editing it");
   const ids = input.operations.flatMap((operation) => ("id" in operation ? [operation.id] : []));
   if (new Set(ids).size !== ids.length) {
     throw new ConflictError(

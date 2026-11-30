@@ -8,6 +8,7 @@ const WARNING_BADGE = "bg-[#fbf2df] text-[#a7803d]";
 const NEUTRAL_BADGE = "bg-[#f0f2f7] text-[#77788a]";
 
 export const statusClasses: Record<string, string> = {
+  Archived: NEUTRAL_BADGE,
   "In progress": IN_PROGRESS_BADGE,
   "On track": COMPLETED_BADGE,
   "At risk": WARNING_BADGE,

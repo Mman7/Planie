@@ -1,6 +1,7 @@
 import { and, desc, eq, lt, or } from "drizzle-orm";
 import { assistantConversations, assistantMessages, projects, type Database } from "@repo/database";
 import { projectDeltaStatements } from "../planning/project-delta.repository";
+import { canAccessProject } from "../projects/project-access.repository";
 import type { ProjectDelta } from "../planning/project-planning.types";
 import type { UpdateConversationInput } from "./assistant.validation";
 import { createAssistantTurnRepository } from "./assistant-turn.repository";
@@ -24,7 +25,7 @@ export function createAssistantRepository(db: Database) {
       const [project] = await db
         .select({ id: projects.id })
         .from(projects)
-        .where(and(eq(projects.id, id), eq(projects.ownerId, userId)));
+        .where(and(eq(projects.id, id), canAccessProject(db, userId)));
       return Boolean(project);
     },
     async create(input: NewConversation) {

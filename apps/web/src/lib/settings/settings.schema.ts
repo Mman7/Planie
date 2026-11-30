@@ -5,9 +5,9 @@ const INVALID_TIME_FORMAT = "Invalid time format";
 export const profileSettingsSchema = z.object({
   name: z
     .string()
+    .trim()
     .min(1, "Name is required")
-    .max(100, "Name must be 100 characters or fewer")
-    .transform((val) => val.trim()),
+    .max(100, "Name must be 100 characters or fewer"),
   email: z.email("Invalid email address"),
 });
 
@@ -82,7 +82,6 @@ export const notificationSettingsSchema = z.object({
   weeklySummaryDay: z.number().min(0).max(6),
   weeklySummaryTime: z.string().regex(/^\d{2}:\d{2}$/, "Invalid time format"),
   inAppEnabled: z.boolean(),
-  emailEnabled: z.boolean(),
 });
 
 export const settingsSchema = z.object({

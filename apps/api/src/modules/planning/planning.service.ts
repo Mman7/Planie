@@ -1,7 +1,7 @@
 import type { Database } from "@repo/database";
 import { validateTaskDependency } from "@repo/scheduling-engine";
 import { validateDateRange, validatePhaseDateRange } from "@repo/shared";
-import { ConflictError, NotFoundError } from "../../lib/errors";
+import { ConflictError, ForbiddenError, NotFoundError } from "../../lib/errors";
 import { createPlanningRepository } from "./planning.repository";
 import type {
   CreatePhaseInput,
@@ -16,44 +16,55 @@ const RESOURCE_NOT_FOUND = "Planning item not found";
 type PlanningRepository = ReturnType<typeof createPlanningRepository>;
 
 export function createPlanningService(database: Database) {
-  const repository = createPlanningRepository(database);
+  const repository = (actorId: string) => createPlanningRepository(database, actorId);
   return {
-    listPhases: (ownerId: string, projectId: string) => listPhases(repository, ownerId, projectId),
+    listPhases: (ownerId: string, projectId: string) =>
+      listPhases(repository(ownerId), ownerId, projectId),
     createPhase: (ownerId: string, projectId: string, input: CreatePhaseInput) =>
-      createPhase(repository, ownerId, projectId, input),
+      createPhase(repository(ownerId), ownerId, projectId, input),
     getPhase: (ownerId: string, projectId: string, phaseId: string) =>
-      getPhase(repository, ownerId, projectId, phaseId),
+      getPhase(repository(ownerId), ownerId, projectId, phaseId),
     updatePhase: (ownerId: string, projectId: string, phaseId: string, input: UpdatePhaseInput) =>
-      updatePhase(repository, { ownerId, projectId, phaseId, input }),
+      updatePhase(repository(ownerId), { ownerId, projectId, phaseId, input }),
     reorderPhases: (ownerId: string, projectId: string, phaseIds: string[]) =>
-      reorderPhases(repository, ownerId, projectId, phaseIds),
+      reorderPhases(repository(ownerId), ownerId, projectId, phaseIds),
     deletePhase: (ownerId: string, projectId: string, phaseId: string) =>
-      deletePhase(repository, ownerId, projectId, phaseId),
-    listTasks: (ownerId: string, projectId: string) => listTasks(repository, ownerId, projectId),
+      deletePhase(repository(ownerId), ownerId, projectId, phaseId),
+    listTasks: (ownerId: string, projectId: string) =>
+      listTasks(repository(ownerId), ownerId, projectId),
     createTask: (ownerId: string, projectId: string, input: CreateTaskInput) =>
-      createTask(repository, ownerId, projectId, input),
+      createTask(repository(ownerId), ownerId, projectId, input),
     getTask: (ownerId: string, projectId: string, taskId: string) =>
-      getTask(repository, ownerId, projectId, taskId),
+      getTask(repository(ownerId), ownerId, projectId, taskId),
     updateTask: (ownerId: string, projectId: string, taskId: string, input: UpdateTaskInput) =>
-      updateTask(repository, { ownerId, projectId, taskId, input }),
+      updateTask(repository(ownerId), { ownerId, projectId, taskId, input }),
     deleteTask: (ownerId: string, projectId: string, taskId: string) =>
-      deleteTask(repository, ownerId, projectId, taskId),
+      deleteTask(repository(ownerId), ownerId, projectId, taskId),
     listDependencies: (ownerId: string, projectId: string) =>
-      listDependencies(repository, ownerId, projectId),
+      listDependencies(repository(ownerId), ownerId, projectId),
     addDependency: (ownerId: string, projectId: string, taskId: string, dependsOnTaskId: string) =>
-      addDependency(repository, { ownerId, projectId, taskId, dependsOnTaskId }),
+      addDependency(repository(ownerId), { ownerId, projectId, taskId, dependsOnTaskId }),
     removeDependency: (
       ownerId: string,
       projectId: string,
       taskId: string,
       dependsOnTaskId: string,
-    ) => removeDependency(repository, { ownerId, projectId, taskId, dependsOnTaskId }),
+    ) => removeDependency(repository(ownerId), { ownerId, projectId, taskId, dependsOnTaskId }),
   };
 }
 
-async function ensureProject(repository: PlanningRepository, ownerId: string, projectId: string) {
-  if (!(await repository.ownsProject(ownerId, projectId)))
-    throw new NotFoundError("PROJECT_NOT_FOUND", PROJECT_NOT_FOUND);
+async function ensureProject(
+  repository: PlanningRepository,
+  ownerId: string,
+  projectId: string,
+  write = false,
+) {
+  const project = await repository.projectAccess(ownerId, projectId);
+  if (!project) throw new NotFoundError("PROJECT_NOT_FOUND", PROJECT_NOT_FOUND);
+  if (write && project.role === "VIEWER")
+    throw new ForbiddenError("Viewers cannot change the plan");
+  if (write && !project.writable)
+    throw new ConflictError("PROJECT_ARCHIVED", "Restore the project before editing it");
 }
 
 function missingPlanningItem(): never {
@@ -86,6 +97,15 @@ async function ensurePhaseInProject(
   }
 }
 
+async function ensureAssignee(
+  repository: PlanningRepository,
+  projectId: string,
+  userId?: string | null,
+) {
+  if (userId && !(await repository.eligibleAssignee(projectId, userId)))
+    throw new ConflictError("INVALID_ASSIGNEE", "Choose the owner or an editor on this project");
+}
+
 async function listPhases(repository: PlanningRepository, ownerId: string, projectId: string) {
   await ensureProject(repository, ownerId, projectId);
   return repository.listPhases(projectId);
@@ -97,7 +117,7 @@ async function createPhase(
   projectId: string,
   input: CreatePhaseInput,
 ) {
-  await ensureProject(repository, ownerId, projectId);
+  await ensureProject(repository, ownerId, projectId, true);
   assertValidPhaseDates(input.startDate, input.dueDate ?? input.endDate);
   let position = input.position;
   if (position === undefined) {
@@ -131,7 +151,7 @@ async function updatePhase(
     input: UpdatePhaseInput;
   },
 ) {
-  await ensureProject(repository, ownerId, projectId);
+  await ensureProject(repository, ownerId, projectId, true);
   const current = (await repository.getPhase(projectId, phaseId)) ?? missingPlanningItem();
   const nextStart = input.startDate !== undefined ? input.startDate : current.startDate;
   const requestedEnd = input.dueDate !== undefined ? input.dueDate : input.endDate;
@@ -146,7 +166,7 @@ async function reorderPhases(
   projectId: string,
   phaseIds: string[],
 ) {
-  await ensureProject(repository, ownerId, projectId);
+  await ensureProject(repository, ownerId, projectId, true);
   const existing = await repository.listPhases(projectId);
   const existingIds = new Set(existing.map((phase) => phase.id));
   const uniqueIds = new Set(phaseIds);
@@ -162,7 +182,7 @@ async function deletePhase(
   projectId: string,
   phaseId: string,
 ) {
-  await ensureProject(repository, ownerId, projectId);
+  await ensureProject(repository, ownerId, projectId, true);
   return (await repository.deletePhase(projectId, phaseId)) ?? missingPlanningItem();
 }
 
@@ -177,9 +197,10 @@ async function createTask(
   projectId: string,
   input: CreateTaskInput,
 ) {
-  await ensureProject(repository, ownerId, projectId);
+  await ensureProject(repository, ownerId, projectId, true);
   assertValidTaskDates(input.startDate, input.dueDate);
   await ensurePhaseInProject(repository, projectId, input.phaseId);
+  await ensureAssignee(repository, projectId, input.assigneeId);
   return repository.createTask(projectId, input);
 }
 
@@ -207,11 +228,13 @@ async function updateTask(
     input: UpdateTaskInput;
   },
 ) {
-  await ensureProject(repository, ownerId, projectId);
+  await ensureProject(repository, ownerId, projectId, true);
   const current = (await repository.getTask(projectId, taskId)) ?? missingPlanningItem();
   const nextStart = input.startDate !== undefined ? input.startDate : current.startDate;
   const nextDue = input.dueDate !== undefined ? input.dueDate : current.dueDate;
   assertValidTaskDates(nextStart, nextDue);
+  if (input.assigneeId !== current.assigneeId)
+    await ensureAssignee(repository, projectId, input.assigneeId);
   if (input.phaseId !== undefined) {
     await ensurePhaseInProject(repository, projectId, input.phaseId);
   }
@@ -224,7 +247,7 @@ async function deleteTask(
   projectId: string,
   taskId: string,
 ) {
-  await ensureProject(repository, ownerId, projectId);
+  await ensureProject(repository, ownerId, projectId, true);
   return (await repository.deleteTask(projectId, taskId)) ?? missingPlanningItem();
 }
 
@@ -251,7 +274,7 @@ async function addDependency(
     dependsOnTaskId: string;
   },
 ) {
-  await ensureProject(repository, ownerId, projectId);
+  await ensureProject(repository, ownerId, projectId, true);
   const [projectTasks, existingDependencies] = await Promise.all([
     repository.listTasks(projectId),
     repository.dependencies(projectId),
@@ -268,7 +291,7 @@ async function addDependency(
       validation.message ?? "Invalid dependency",
     );
   }
-  return repository.addDependency(taskId, dependsOnTaskId);
+  return repository.addDependency(projectId, taskId, dependsOnTaskId);
 }
 
 async function removeDependency(
@@ -285,11 +308,13 @@ async function removeDependency(
     dependsOnTaskId: string;
   },
 ) {
-  await ensureProject(repository, ownerId, projectId);
+  await ensureProject(repository, ownerId, projectId, true);
   if (
     !(await repository.taskInProject(projectId, taskId)) ||
     !(await repository.taskInProject(projectId, dependsOnTaskId))
   )
     throw new NotFoundError("TASK_NOT_FOUND", "Task not found");
-  return (await repository.removeDependency(taskId, dependsOnTaskId)) ?? missingPlanningItem();
+  return (
+    (await repository.removeDependency(projectId, taskId, dependsOnTaskId)) ?? missingPlanningItem()
+  );
 }

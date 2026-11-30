@@ -1,22 +1,24 @@
 import { useState } from "react";
-import {
-  AlertTriangle,
-  ArrowDown,
-  ArrowUp,
-  GripVertical,
-  Lock,
-  Pause,
-  Pencil,
-  Play,
-  Plus,
-  Trash2,
-} from "lucide-react";
+import { AlertTriangle, ChevronDown, GripVertical, MoreHorizontal } from "lucide-react";
 import { isTaskBlocked } from "@repo/scheduling-engine";
-import { Priority, TaskStatus, isTaskOutsidePhaseDates } from "@repo/shared";
+import { format, parseISO } from "date-fns";
+import { PhaseStatus, Priority, TaskStatus, isTaskOutsidePhaseDates } from "@repo/shared";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Progress } from "@/components/ui/progress";
+import {
+  KanbanColumnContent,
+  KanbanColumnHandle,
+  KanbanItem,
+  KanbanItemHandle,
+} from "@/components/reui/kanban";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -28,17 +30,8 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import type { Phase, Project, Task, UpdatePhasePayload } from "@/lib/planner-types";
-import {
-  cn,
-  phaseColors,
-  phaseStatusClasses,
-  phaseStatusLabels,
-  priorityLabels,
-  statusClasses,
-  taskStatusLabels,
-} from "../view-common";
+import { cn, phaseStatusClasses, phaseStatusLabels, priorityLabels } from "../view-common";
 import { PhaseFormDialog } from "./phase-dialogs";
-import { formatProjectDate } from "./project-overview";
 
 export function PhaseGroup({
   phase,
@@ -46,10 +39,6 @@ export function PhaseGroup({
   allTasks,
   isFirst,
   isLast,
-  onDragStart,
-  onDragOver,
-  onDragEnd,
-  onDrop,
   onMoveUp,
   onMoveDown,
   onAddTask,
@@ -59,18 +48,12 @@ export function PhaseGroup({
   onUpdatePhase,
   onDeletePhase,
   currentUserId,
-  showDropPlaceholder,
-  dropPlaceholderPhase,
 }: {
   phase: Phase;
   project: Project;
   allTasks: Task[];
   isFirst: boolean;
   isLast: boolean;
-  onDragStart: () => void;
-  onDragOver: () => void;
-  onDragEnd: () => void;
-  onDrop: () => void;
   onMoveUp: () => void;
   onMoveDown: () => void;
   onAddTask: () => void;
@@ -80,83 +63,48 @@ export function PhaseGroup({
   onUpdatePhase: (phaseId: string, input: UpdatePhasePayload) => Promise<void>;
   onDeletePhase: (phaseId: string) => Promise<void>;
   currentUserId?: string;
-  showDropPlaceholder: boolean;
-  dropPlaceholderPhase?: Phase;
 }) {
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
-  const placeholderPhase = dropPlaceholderPhase ?? phase;
+  const [expanded, setExpanded] = useState(phase.status !== PhaseStatus.Completed);
 
   return (
-    <section
-      draggable
-      onDragStart={(event) => {
-        event.dataTransfer.effectAllowed = "move";
-        event.dataTransfer.setData("text/plain", phase.id);
-
-        const dragPreview = document.createElement("div");
-        dragPreview.textContent = `|  ${phase.name}  |  ${String(phase.tasks.length)} tasks  |  ${String(phase.progress)}%`;
-        dragPreview.style.position = "fixed";
-        dragPreview.style.top = "-1000px";
-        dragPreview.style.left = "-1000px";
-        dragPreview.style.padding = "6px 10px";
-        dragPreview.style.border = "1px solid #e2e4ec";
-        dragPreview.style.borderRadius = "6px";
-        dragPreview.style.background = "white";
-        dragPreview.style.color = "#25263a";
-        dragPreview.style.fontSize = "14px";
-        dragPreview.style.boxShadow = "0 2px 8px rgba(37, 38, 58, 0.16)";
-        document.body.appendChild(dragPreview);
-        event.dataTransfer.setDragImage(dragPreview, 10, 10);
-        requestAnimationFrame(() => {
-          dragPreview.remove();
-        });
-        onDragStart();
-      }}
-      onDragEnd={onDragEnd}
-      onDragOver={(event) => {
-        event.preventDefault();
-        onDragOver();
-      }}
-      onDrop={onDrop}
-    >
-      {showDropPlaceholder && (
-        <div className="mb-2 flex min-h-10 items-center gap-2 rounded-lg border border-dashed border-[#7663c8] bg-[#f7f5ff] px-3 text-sm text-[#7663c8] opacity-70">
-          <GripVertical size={14} className="mr-2" />
-          <span className="size-2 rounded-full bg-[#7663c8]" />
-          <span className="font-semibold">{placeholderPhase.name}</span>
-          <span className="text-xs">
-            {placeholderPhase.tasks.length} tasks · {placeholderPhase.progress}%
-          </span>
-        </div>
-      )}
-      <PhaseHeader
-        phase={phase}
-        isFirst={isFirst}
-        isLast={isLast}
-        onMoveUp={onMoveUp}
-        onMoveDown={onMoveDown}
-        onAddTask={onAddTask}
-        onToggleHold={() => {
-          void onUpdatePhase(phase.id, { isOnHold: !phase.isOnHold });
-        }}
-        onEdit={() => {
-          setEditOpen(true);
-        }}
-        onDelete={() => {
-          setDeleteOpen(true);
-        }}
-      />
-      {phase.description && <p className="mb-2 text-xs text-[#77788a]">{phase.description}</p>}
-      <PhaseTaskList
-        phase={phase}
-        project={project}
-        allTasks={allTasks}
-        onToggle={onToggle}
-        onSelectTask={onSelectTask}
-        onDelete={onDelete}
-        currentUserId={currentUserId}
-      />
+    <section>
+      <div className="overflow-hidden rounded-2xl border border-[#e3ddef] bg-white">
+        <PhaseHeader
+          phase={phase}
+          canDrag={!isFirst || !isLast}
+          expanded={expanded}
+          onExpand={() => {
+            setExpanded((value) => !value);
+          }}
+          isFirst={isFirst}
+          isLast={isLast}
+          onMoveUp={onMoveUp}
+          onMoveDown={onMoveDown}
+          onAddTask={onAddTask}
+          onToggleHold={() => {
+            void onUpdatePhase(phase.id, { isOnHold: !phase.isOnHold });
+          }}
+          onEdit={() => {
+            setEditOpen(true);
+          }}
+          onDelete={() => {
+            setDeleteOpen(true);
+          }}
+        />
+        {expanded && (
+          <PhaseTaskList
+            phase={phase}
+            project={project}
+            allTasks={allTasks}
+            onToggle={onToggle}
+            onSelectTask={onSelectTask}
+            onDelete={onDelete}
+            currentUserId={currentUserId}
+          />
+        )}
+      </div>
       <PhaseDialogs
         phase={phase}
         deleteOpen={deleteOpen}
@@ -188,7 +136,11 @@ function PhaseTaskList({
   currentUserId?: string;
 }) {
   return (
-    <div className="overflow-hidden rounded-lg border border-[#e2e4ec] bg-white">
+    <KanbanColumnContent
+      value={phase.id}
+      id={`phase-tasks-${phase.id}`}
+      className="gap-0 divide-y divide-border border-t border-[#eee9f3]"
+    >
       {phase.tasks.map((task) => (
         <TaskRow
           key={task.id}
@@ -205,7 +157,7 @@ function PhaseTaskList({
       {phase.tasks.length === 0 && (
         <p className="px-4 py-3 text-xs text-[#8b8c9d]">No tasks in this phase yet.</p>
       )}
-    </div>
+    </KanbanColumnContent>
   );
 }
 
@@ -254,18 +206,11 @@ function PhaseDialogs({
   );
 }
 
-function PhaseHeader({
-  phase,
-  isFirst,
-  isLast,
-  onMoveUp,
-  onMoveDown,
-  onAddTask,
-  onToggleHold,
-  onEdit,
-  onDelete,
-}: {
+interface PhaseHeaderProps {
   phase: Phase;
+  canDrag: boolean;
+  expanded: boolean;
+  onExpand: () => void;
   isFirst: boolean;
   isLast: boolean;
   onMoveUp: () => void;
@@ -274,70 +219,124 @@ function PhaseHeader({
   onToggleHold: () => void;
   onEdit: () => void;
   onDelete: () => void;
-}) {
-  const completedCount = phase.tasks.filter((t) => t.status === TaskStatus.Completed).length;
+}
+
+function phaseDates(phase: Phase) {
+  const dates = [phase.startDate, phase.dueDate].filter((date): date is string => Boolean(date));
+  return [...new Set(dates)].map((date) => format(parseISO(date), "MMM d")).join(" – ");
+}
+
+function PhaseHeader({ phase, canDrag, expanded, onExpand, ...actions }: PhaseHeaderProps) {
+  const completed = phase.tasks.filter((task) => task.status === TaskStatus.Completed).length;
+  const metadata = [phase.description, phaseDates(phase)].filter(Boolean).join(" · ");
   return (
-    <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-      <div className="flex flex-wrap items-center gap-2">
-        <GripVertical size={14} className="cursor-grab text-[#8b8c9d]" />
-        <span
-          className="inline-block size-2 rounded-full"
-          style={{ backgroundColor: phaseColors[phase.tone] }}
-        />
-        <h2 className="text-[15px] font-semibold">{phase.name}</h2>
-        <Badge className={cn("font-normal", phaseStatusClasses[phase.status])}>
-          {phaseStatusLabels[phase.status]}
-        </Badge>
-        <span className="text-xs text-[#8b8c9d]">
-          {completedCount}/{phase.tasks.length} tasks · {phase.progress}%
-        </span>
-        {(phase.startDate ?? phase.dueDate) && (
-          <span className="text-xs text-[#77788a]">
-            ({formatProjectDate(phase.startDate)} – {formatProjectDate(phase.dueDate)})
-          </span>
+    <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-3 py-3 sm:px-5 sm:py-4">
+      <div className="flex min-w-0 flex-[1_1_15rem] items-center gap-2 sm:gap-3">
+        {canDrag && (
+          <KanbanColumnHandle
+            render={<button type="button" />}
+            aria-label={`Drag phase ${phase.name}`}
+            className="grid size-11 shrink-0 touch-none place-items-center rounded-lg text-muted-foreground opacity-100 hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+          >
+            <GripVertical className="size-4" />
+          </KanbanColumnHandle>
         )}
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          onClick={onExpand}
+          aria-expanded={expanded}
+          aria-controls={`phase-tasks-${phase.id}`}
+          aria-label={`${expanded ? "Collapse" : "Expand"} ${phase.name}`}
+        >
+          <ChevronDown className={cn("transition-transform", !expanded && "-rotate-90")} />
+        </Button>
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <h2 className="font-semibold break-words">{phase.name}</h2>
+            <Badge className={cn("font-medium", phaseStatusClasses[phase.status])}>
+              {phaseStatusLabels[phase.status]}
+            </Badge>
+          </div>
+          {metadata && <p className="mt-0.5 text-xs text-[#6b637d]">{metadata}</p>}
+        </div>
       </div>
-      <div className="flex items-center gap-1">
-        <Progress value={phase.progress} className="mr-2 hidden h-1.5 w-20 sm:block" />
-        <Button variant="ghost" size="icon-sm" onClick={onAddTask} title="Add task to phase">
-          <Plus />
-        </Button>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          onClick={onToggleHold}
-          title={phase.isOnHold ? "Resume phase" : "Put phase on hold"}
-        >
-          {phase.isOnHold ? <Play /> : <Pause />}
-        </Button>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          disabled={isFirst}
-          onClick={onMoveUp}
-          title="Move up"
-        >
-          <ArrowUp />
-        </Button>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          disabled={isLast}
-          onClick={onMoveDown}
-          title="Move down"
-        >
-          <ArrowDown />
-        </Button>
-        <Button variant="ghost" size="icon-sm" onClick={onEdit} title="Edit phase">
-          <Pencil />
-        </Button>
-        <Button variant="ghost" size="icon-sm" onClick={onDelete} title="Delete phase">
-          <Trash2 />
-        </Button>
+      <div className="ml-9 flex items-center gap-2 text-xs text-[#6b637d] sm:ml-0 sm:gap-3">
+        <span className="whitespace-nowrap">
+          {completed} of {phase.tasks.length}
+        </span>
+        <Progress
+          value={phase.progress}
+          aria-label={`${phase.name} progress`}
+          className={cn(
+            "hidden w-16 sm:block lg:w-24 [&_[data-slot=progress-track]]:bg-[#ebe6f1]",
+            phase.status === PhaseStatus.Completed &&
+              "[&_[data-slot=progress-indicator]]:bg-emerald-800",
+          )}
+        />
+        {expanded && (
+          <Button variant="outline" size="sm" onClick={actions.onAddTask} className="bg-white">
+            Add task
+          </Button>
+        )}
+        <PhaseMenu phase={phase} {...actions} />
       </div>
-    </div>
+    </header>
   );
 }
+
+function PhaseMenu({
+  phase,
+  isFirst,
+  isLast,
+  onAddTask,
+  onToggleHold,
+  onMoveUp,
+  onMoveDown,
+  onEdit,
+  onDelete,
+}: Omit<PhaseHeaderProps, "expanded" | "onExpand" | "canDrag">) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={
+          <Button
+            type="button"
+            size="icon-sm"
+            variant="ghost"
+            aria-label={`Actions for ${phase.name}`}
+          />
+        }
+      >
+        <MoreHorizontal />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-40">
+        <DropdownMenuItem onClick={onAddTask}>Add task</DropdownMenuItem>
+        <DropdownMenuItem onClick={onEdit}>Edit phase</DropdownMenuItem>
+        <DropdownMenuItem onClick={onToggleHold}>
+          {phase.isOnHold ? "Resume phase" : "Put phase on hold"}
+        </DropdownMenuItem>
+        <DropdownMenuItem disabled={isFirst} onClick={onMoveUp}>
+          Move up
+        </DropdownMenuItem>
+        <DropdownMenuItem disabled={isLast} onClick={onMoveDown}>
+          Move down
+        </DropdownMenuItem>
+        <DropdownMenuItem variant="destructive" onClick={onDelete}>
+          Delete phase
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+const PRIORITY_DOT = {
+  [Priority.Low]: "bg-emerald-700",
+  [Priority.Medium]: "bg-amber-700",
+  [Priority.High]: "bg-orange-700",
+  [Priority.Urgent]: "bg-red-700",
+};
 
 export function TaskRow({
   task,
@@ -364,9 +363,23 @@ export function TaskRow({
   const isCompleted = task.status === TaskStatus.Completed;
 
   return (
-    <div className="grid grid-cols-[1fr_auto] items-center gap-3 border-b border-[#e5e7ef] px-3 py-3 last:border-0 md:grid-cols-[1fr_auto_88px_62px_72px_auto]">
-      <div className="flex min-w-0 items-center gap-3">
+    <KanbanItem
+      value={task.id}
+      role="presentation"
+      tabIndex={-1}
+      aria-roledescription={undefined}
+      className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 px-3 py-1.5 md:grid-cols-[minmax(0,1fr)_auto_auto] md:px-5"
+    >
+      <div className="flex min-w-0 items-center gap-2 sm:gap-3">
+        <KanbanItemHandle
+          render={<button type="button" />}
+          className="grid size-11 shrink-0 touch-none place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+          aria-label={`Drag ${task.name}`}
+        >
+          <GripVertical className="size-4" />
+        </KanbanItemHandle>
         <Checkbox
+          aria-label={`Mark ${task.name} ${isCompleted ? "incomplete" : "complete"}`}
           checked={isCompleted}
           className={blocked ? "bg-gray-200 opacity-60" : ""}
           disabled={blocked}
@@ -388,30 +401,20 @@ export function TaskRow({
           {task.name}
         </button>
       </div>
-      <TaskRowIndicators blocked={blocked} outsideDates={outsideDates} />
-      <Badge
-        className={cn(
-          "hidden justify-center font-normal md:inline-flex",
-          statusClasses[task.status],
-        )}
-      >
-        {taskStatusLabels[task.status]}
-      </Badge>
-      <span
-        className={cn(
-          "hidden rounded-md border px-2 py-0.5 text-xs md:inline-flex md:items-center md:justify-center",
-          task.priority === Priority.Low && "border-emerald-200 bg-emerald-50 text-emerald-700",
-          task.priority === Priority.Medium && "border-amber-200 bg-amber-50 text-amber-700",
-          task.priority === Priority.High && "border-red-200 bg-red-50 text-red-700",
-          task.priority === Priority.Urgent && "border-rose-300 bg-rose-100 text-rose-800",
-        )}
-      >
-        {priorityLabels[task.priority]}
-      </span>
-      <span className="hidden text-right text-xs text-[#77788a] md:block">
-        {task.dueDate ?? getAssigneeLabel(task.assigneeId, currentUserId)}
-      </span>
+      <div className="col-span-2 row-start-2 ml-15 flex flex-wrap items-center gap-3 text-xs text-[#6b637d] md:col-span-1 md:row-start-auto md:ml-0">
+        <TaskRowIndicators blocked={blocked} outsideDates={outsideDates} />
+        <span className="inline-flex min-w-15 items-center gap-1.5">
+          <span className={cn("size-1.5 shrink-0 rounded-full", PRIORITY_DOT[task.priority])} />
+          {priorityLabels[task.priority]}
+        </span>
+        <span className="min-w-12 text-right">
+          {task.dueDate
+            ? format(parseISO(task.dueDate), "MMM d")
+            : task.assignee || getAssigneeLabel(task.assigneeId, currentUserId)}
+        </span>
+      </div>
       <TaskRowActions
+        name={task.name}
         onEdit={() => {
           onSelectTask(task);
         }}
@@ -426,19 +429,18 @@ export function TaskRow({
         description="This task and its dependencies will be permanently deleted."
         onConfirm={() => onDelete(task)}
       />
-    </div>
+    </KanbanItem>
   );
 }
 
 function TaskRowIndicators({ blocked, outsideDates }: { blocked: boolean; outsideDates: boolean }) {
   return (
-    <div className="flex items-center gap-1.5">
+    <div className="flex items-center gap-1.5 empty:hidden">
       {blocked && (
         <Badge
           className="bg-[#fbf2df] text-[10px] text-[#a7803d]"
           title="Blocked by incomplete prerequisites"
         >
-          <Lock size={10} className="mr-1" />
           Blocked
         </Badge>
       )}
@@ -451,15 +453,37 @@ function TaskRowIndicators({ blocked, outsideDates }: { blocked: boolean; outsid
   );
 }
 
-function TaskRowActions({ onEdit, onDelete }: { onEdit: () => void; onDelete: () => void }) {
+function TaskRowActions({
+  name,
+  onEdit,
+  onDelete,
+}: {
+  name: string;
+  onEdit: () => void;
+  onDelete: () => void;
+}) {
   return (
-    <span className="flex gap-1">
-      <Button variant="ghost" size="icon-sm" onClick={onEdit} title="Task details">
-        <Pencil />
-      </Button>
-      <Button variant="ghost" size="icon-sm" onClick={onDelete} title="Delete task">
-        <Trash2 />
-      </Button>
+    <span className="col-start-2 row-start-1 md:col-start-auto md:row-start-auto">
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          render={
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              aria-label={`Actions for ${name}`}
+            />
+          }
+        >
+          <MoreHorizontal />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-36">
+          <DropdownMenuItem onClick={onEdit}>Task details</DropdownMenuItem>
+          <DropdownMenuItem variant="destructive" onClick={onDelete}>
+            Delete task
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
     </span>
   );
 }
@@ -470,12 +494,14 @@ export function ConfirmDialog({
   title,
   description,
   onConfirm,
+  confirmLabel = "Delete",
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   title: string;
   description: string;
   onConfirm: () => Promise<void>;
+  confirmLabel?: string;
 }) {
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
@@ -494,7 +520,7 @@ export function ConfirmDialog({
               });
             }}
           >
-            Delete
+            {confirmLabel}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

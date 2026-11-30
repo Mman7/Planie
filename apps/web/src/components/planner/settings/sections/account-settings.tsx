@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { LogOut, Trash2 } from "lucide-react";
+import { LogOut } from "lucide-react";
 import { signOut } from "@/lib/auth";
 import { usePlannerLayout } from "../../planner-layout";
 import type { SettingsSection } from "@/lib/settings";
@@ -20,6 +20,8 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { SettingsGroup, SettingRow } from "../settings-view";
+import { ChangePasswordDialog } from "./ChangePasswordDialog";
+import { DeleteAccountDialog } from "./DeleteAccountDialog";
 
 type SectionProps = {
   registerRef: (id: SettingsSection, el: HTMLElement | null) => void;
@@ -49,9 +51,7 @@ export function AccountSettingsSection({ registerRef }: SectionProps) {
         <Badge className="bg-[#e8f4ec] text-[#568568]">Active</Badge>
       </SettingRow>
       <SettingRow label="Password">
-        <Button variant="outline" size="sm" disabled>
-          Change password
-        </Button>
+        <ChangePasswordDialog />
       </SettingRow>
       <div className="border-t border-[#e5e7ef] px-4 py-3">
         <div className="flex flex-wrap items-center gap-3">
@@ -83,14 +83,8 @@ export function AccountSettingsSection({ registerRef }: SectionProps) {
               </AlertDialogFooter>
             </AlertDialogContent>
           </AlertDialog>
-          <Button variant="destructive" size="sm" disabled>
-            <Trash2 size={14} />
-            Delete account
-          </Button>
+          <DeleteAccountDialog />
         </div>
-        <p className="mt-2 text-xs text-[#77788a]">
-          Account deletion is not available yet. Contact support for assistance.
-        </p>
       </div>
     </SettingsGroup>
   );

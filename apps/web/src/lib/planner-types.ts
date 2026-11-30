@@ -1,6 +1,21 @@
-import type { PhaseStatus, Priority, TaskDependency, TaskStatus } from "@repo/shared";
+import type {
+  PhaseStatus,
+  Priority,
+  ProjectStatus,
+  ProjectRole,
+  TaskDependency,
+  TaskStatus,
+} from "@repo/shared";
 
-export type View = "dashboard" | "create" | "project" | "assistant" | "settings";
+export type View =
+  | "projects"
+  | "dashboard"
+  | "create"
+  | "project"
+  | "assistant"
+  | "settings"
+  | "templates"
+  | "inbox";
 export type ProjectTab = "overview" | "tasks" | "kanban" | "timeline" | "settings";
 
 export type Task = {
@@ -45,7 +60,10 @@ export type Project = {
   description: string;
   startDate?: string;
   dueDate?: string;
-  status: "In progress" | "On track" | "At risk";
+  status: "In progress" | "On track" | "At risk" | "Archived";
+  archived?: boolean;
+  archivedFromStatus?: ProjectStatus | null;
+  accessRole?: ProjectRole | null;
   progress: number;
   tone: "purple" | "teal" | "orange";
   edited: string;

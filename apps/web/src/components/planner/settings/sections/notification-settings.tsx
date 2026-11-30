@@ -121,9 +121,6 @@ export function NotificationSettingsSection({ registerRef }: SectionProps) {
           aria-label="Enable in-app notifications"
         />
       </SettingRow>
-      <SettingRow label="Email notifications" description="Coming soon">
-        <Switch checked={false} disabled aria-label="Email notifications (coming soon)" />
-      </SettingRow>
     </SettingsGroup>
   );
 }

@@ -2,6 +2,7 @@
 
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useState,
@@ -12,6 +13,7 @@ import {
 import { usePathname, useRouter } from "next/navigation";
 import {
   FolderKanban,
+  Inbox,
   LayoutDashboard,
   ListTodo,
   LogOut,
@@ -25,6 +27,8 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
 import { getCurrentUser, signOut, type CurrentUser } from "@/lib/auth";
+import { readLastProject } from "@/lib/last-project";
+import { createDeviceSettingsRepository, useSettingsStore } from "@/lib/settings";
 import {
   addDependency as addDependencyApi,
   createPhase,
@@ -57,12 +61,15 @@ import type {
   View,
 } from "@/lib/planner-types";
 import { AssistantPanel } from "./assistant-panel";
+import { useInboxSync } from "./inbox/useInboxSync";
+import { useProjectSelection } from "./useProjectSelection";
 
 const navItems = [
   { id: "dashboard" as View, label: "Workspace", icon: LayoutDashboard },
-  { id: "project" as View, label: "My Projects", icon: FolderKanban },
+  { id: "projects" as View, label: "My Projects", icon: FolderKanban },
+  { id: "inbox" as View, label: "Inbox", icon: Inbox },
   { id: "assistant" as View, label: "Assistant", icon: Sparkles },
-  { id: "create" as View, label: "Templates", icon: ListTodo },
+  { id: "templates" as View, label: "Templates", icon: ListTodo },
   { id: "settings" as View, label: "Settings", icon: SettingsIcon },
 ];
 
@@ -72,6 +79,8 @@ type PlannerContextValue = {
   user: CurrentUser | null;
   projects: Project[];
   loading: boolean;
+  projectLoadError: string | null;
+  resumeProjectId?: string;
   selectProject: (id: string) => void;
   openProject: (id: string, tab?: ProjectTab) => void;
   setProjectTab: (tab: ProjectTab) => void;
@@ -103,36 +112,54 @@ export function usePlannerLayout() {
 }
 
 export function PlannerLayout({ children }: { children: ReactNode }) {
-  const [projectTab, setProjectTab] = useState<ProjectTab>("tasks");
+  const [selectedTab, setProjectTab] = useState<ProjectTab>();
+  const defaultTaskView = useSettingsStore((state) => state.original?.workspace.defaultTaskView);
+  const projectTab = selectedTab ?? (defaultTaskView === "BOARD" ? "kanban" : "tasks");
   const [projects, setProjects] = useState<Project[]>([]);
   const [selectedProjectId, setSelectedProjectId] = useState("");
   const [loading, setLoading] = useState(true);
-  const [assistantOpen, setAssistantOpen] = useState(true);
+  const [projectLoadError, setProjectLoadError] = useState<string | null>(null);
+  const [assistantOpen, setAssistantOpen] = useState(false);
   const [mobileAssistantOpen, setMobileAssistantOpen] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
-  const user = useCurrentUser();
+  const { user, rememberedProjectId } = useCurrentUser();
+  useInboxSync(user?.id);
   const pathname = usePathname();
   const router = useRouter();
-  const project = projects.find((item) => item.id === selectedProjectId) ?? emptyProject;
-  useProjectLoader(setProjects, setSelectedProjectId, setLoading);
-  const selectProject = (id: string) => {
-    setSelectedProjectId(id);
-  };
+  const { project = emptyProject, resumeProject } = useProjectSelection(
+    projects,
+    selectedProjectId,
+    rememberedProjectId,
+    user?.id,
+  );
+  useProjectLoader(setProjects, setLoading, setProjectLoadError);
+  const selectProject = useCallback(
+    (id: string) => {
+      if (projects.some((item) => item.id === id)) setSelectedProjectId(id);
+    },
+    [projects],
+  );
   const navigate = (nextView: View) => {
-    router.push(nextView === "dashboard" ? "/" : `/${nextView}`);
+    router.push(plannerPath(nextView, resumeProject?.id));
     setMobileNavOpen(false);
   };
-  const openProject = (id: string, tab: ProjectTab = "tasks") => {
+  const openProject = (id: string, tab?: ProjectTab) => {
     setSelectedProjectId(id);
     setProjectTab(tab);
-    router.push(`/project?id=${encodeURIComponent(id)}`);
+    router.push(plannerPath("projects", id));
   };
   const actions = {
     ...useProjectActions(project, setProjects, setSelectedProjectId),
     ...usePlanningActions(project, setProjects),
   };
   const refreshProjects = async () => {
-    setProjects(await fetchAllHydratedProjects());
+    try {
+      setProjects(await fetchAllHydratedProjects());
+      setProjectLoadError(null);
+    } catch (error) {
+      setProjectLoadError("Could not load projects.");
+      throw error;
+    }
   };
   const value = {
     projectTab,
@@ -140,6 +167,8 @@ export function PlannerLayout({ children }: { children: ReactNode }) {
     user,
     projects,
     loading,
+    projectLoadError,
+    resumeProjectId: resumeProject?.id,
     selectProject,
     openProject,
     setProjectTab,
@@ -165,6 +194,13 @@ export function PlannerLayout({ children }: { children: ReactNode }) {
       </PlannerFrame>
     </PlannerContext.Provider>
   );
+}
+
+function plannerPath(view: View, resumeProjectId?: string) {
+  if (view === "dashboard") return "/";
+  if (view === "projects" && resumeProjectId)
+    return `/project?id=${encodeURIComponent(resumeProjectId)}`;
+  return `/${view}`;
 }
 
 const emptyProject: Project = {
@@ -196,8 +232,8 @@ async function fetchAllHydratedProjects(): Promise<Project[]> {
 
 function useProjectLoader(
   setProjects: Dispatch<SetStateAction<Project[]>>,
-  setSelectedProjectId: Dispatch<SetStateAction<string>>,
   setLoading: Dispatch<SetStateAction<boolean>>,
+  setError: Dispatch<SetStateAction<string | null>>,
 ) {
   useEffect(() => {
     let active = true;
@@ -205,7 +241,9 @@ function useProjectLoader(
       .then((hydrated) => {
         if (!active) return;
         setProjects(hydrated);
-        setSelectedProjectId((current) => current || hydrated[0]?.id || "");
+      })
+      .catch(() => {
+        if (active) setError("Could not load projects.");
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -213,15 +251,31 @@ function useProjectLoader(
     return () => {
       active = false;
     };
-  }, [setLoading, setProjects, setSelectedProjectId]);
+  }, [setError, setLoading, setProjects]);
 }
 
 function useCurrentUser() {
-  const [user, setUser] = useState<CurrentUser | null>(null);
+  const [session, setSession] = useState<{
+    user: CurrentUser;
+    rememberedProjectId: string | null;
+  }>();
+  const user = session?.user ?? null;
+  const profile = useSettingsStore((state) => state.original?.profile);
   useEffect(() => {
-    void getCurrentUser().then(setUser);
+    let active = true;
+    void getCurrentUser().then((current) => {
+      if (!active || !current) return;
+      useSettingsStore.getState().loadSettings(createDeviceSettingsRepository(current));
+      setSession({ user: current, rememberedProjectId: readLastProject(current.id) });
+    });
+    return () => {
+      active = false;
+    };
   }, []);
-  return user;
+  return {
+    user: user && profile ? { ...user, name: profile.name } : user,
+    rememberedProjectId: session?.rememberedProjectId,
+  };
 }
 
 function useProjectActions(
@@ -464,8 +518,11 @@ function replaceTaskInProject(project: Project, updated: Task): Project {
   const unassignedTasks = [...project.unassignedTasks];
   const unassignedIndex = unassignedTasks.findIndex((task) => task.id === updated.id);
   if (unassignedIndex >= 0) {
-    unassignedTasks[unassignedIndex] = updated;
-    replaced = true;
+    if (updated.phaseId) unassignedTasks.splice(unassignedIndex, 1);
+    else {
+      unassignedTasks[unassignedIndex] = updated;
+      replaced = true;
+    }
   }
   const nextProject = { ...project, phases, unassignedTasks };
   return replaced ? nextProject : addTaskToProject(nextProject, updated);
@@ -523,7 +580,7 @@ function PlannerFrame({
 }) {
   const newLocal = "w-[230px] p-0";
   return (
-    <div className="h-dvh overflow-hidden bg-[#f7f8fc] text-[#25243a]">
+    <div className="h-dvh overflow-hidden bg-[#f6f4fa] text-[#211d31]">
       <div className="flex h-full min-h-0">
         <Sidebar activeView={activeView} onNavigate={navigate} user={user} />
         <Sheet open={mobileNavOpen} onOpenChange={setMobileNavOpen}>
@@ -534,54 +591,69 @@ function PlannerFrame({
             <Sidebar activeView={activeView} onNavigate={navigate} mobile user={user} />
           </SheetContent>
         </Sheet>
-        <main className="min-h-0 min-w-0 flex-1 overflow-y-auto">
+        <main
+          className={cn(
+            "min-h-0 min-w-0 flex-1",
+            activeView === "assistant" ? "flex flex-col overflow-hidden" : "overflow-y-auto",
+          )}
+        >
           <MobileHeader
             onOpenNav={() => {
               setMobileNavOpen(true);
             }}
-            onOpenAssistant={() => {
-              setMobileAssistantOpen(true);
-            }}
+            onOpenAssistant={
+              activeView === "assistant"
+                ? undefined
+                : () => {
+                    setMobileAssistantOpen(true);
+                  }
+            }
           />
           <div
             className={cn(
               "mx-auto px-4 py-6 md:px-8 md:py-8",
-              activeView === "assistant" && "h-[calc(100dvh-4rem)] md:h-dvh",
+              activeView === "assistant" &&
+                "min-h-0 w-full flex-1 px-2 py-2 sm:px-4 md:px-5 md:py-5",
             )}
           >
             {children}
           </div>
         </main>
-        <aside
-          className={cn(
-            "hidden h-full w-71.5 shrink-0 overflow-hidden border-l border-[#e5e7ef] bg-white xl:block",
-            !assistantOpen && "w-14",
-            activeView === "assistant" && "xl:hidden",
-          )}
+        {activeView === "project" && (
+          <aside
+            className={cn(
+              "hidden h-full w-71.5 shrink-0 overflow-hidden border-l border-[#e5e7ef] bg-white xl:block",
+              !assistantOpen && "w-14",
+            )}
+          >
+            {assistantOpen ? (
+              <AssistantPanel
+                project={project}
+                onClose={() => {
+                  setAssistantOpen(false);
+                }}
+              />
+            ) : (
+              <Button
+                variant="ghost"
+                size="icon"
+                className="m-3"
+                onClick={() => {
+                  setAssistantOpen(true);
+                }}
+                aria-label="Open assistant"
+              >
+                <Sparkles />
+              </Button>
+            )}
+          </aside>
+        )}
+        <Sheet
+          open={activeView !== "assistant" && mobileAssistantOpen}
+          onOpenChange={setMobileAssistantOpen}
         >
-          {assistantOpen ? (
-            <AssistantPanel
-              project={project}
-              onClose={() => {
-                setAssistantOpen(false);
-              }}
-            />
-          ) : (
-            <Button
-              variant="ghost"
-              size="icon"
-              className="m-3"
-              onClick={() => {
-                setAssistantOpen(true);
-              }}
-              aria-label="Open assistant"
-            >
-              <Sparkles />
-            </Button>
-          )}
-        </aside>
-        <Sheet open={mobileAssistantOpen} onOpenChange={setMobileAssistantOpen}>
           <SheetContent side="right" className="w-full max-w-90 p-0">
+            <SheetTitle className="sr-only">Project assistant</SheetTitle>
             <AssistantPanel
               project={project}
               onClose={() => {
@@ -600,17 +672,21 @@ function MobileHeader({
   onOpenAssistant,
 }: {
   onOpenNav: () => void;
-  onOpenAssistant: () => void;
+  onOpenAssistant?: () => void;
 }) {
   return (
-    <div className="flex items-center justify-between border-b border-[#e5e7ef] bg-white/70 px-4 py-3 md:hidden">
+    <div className="flex shrink-0 items-center justify-between border-b border-[#e5e7ef] bg-white/70 px-4 py-2 md:hidden">
       <Button variant="ghost" size="icon" onClick={onOpenNav} aria-label="Open navigation">
         <Menu />
       </Button>
       <span className="font-semibold">Planie</span>
-      <Button variant="ghost" size="icon" onClick={onOpenAssistant} aria-label="Open assistant">
-        <Sparkles />
-      </Button>
+      {onOpenAssistant ? (
+        <Button variant="ghost" size="icon" onClick={onOpenAssistant} aria-label="Open assistant">
+          <Sparkles />
+        </Button>
+      ) : (
+        <span className="size-8" aria-hidden="true" />
+      )}
     </div>
   );
 }
@@ -626,6 +702,8 @@ function Sidebar({
   user: CurrentUser | null;
   mobile?: boolean;
 }) {
+  const { loading } = usePlannerLayout();
+  const workspaceName = useSettingsStore((state) => state.original?.workspace.name);
   return (
     <aside
       className={cn(
@@ -644,16 +722,23 @@ function Sidebar({
         </span>
         <span className="font-semibold tracking-tight">Planie</span>
       </button>
-      <nav className="space-y-1">
+      <nav className="space-y-1" aria-label={workspaceName ?? "Workspace"}>
+        {workspaceName && (
+          <p className="truncate px-3 pb-1 text-xs font-medium text-muted-foreground">
+            {workspaceName}
+          </p>
+        )}
         {navItems.map(({ id, label, icon: Icon }) => (
           <button
             key={id}
+            disabled={id === "projects" && (loading || !user)}
             onClick={() => {
               onNavigate(id);
             }}
             className={cn(
-              "flex h-9 w-full items-center gap-3 rounded-md px-3 text-sm text-[#5f6075] transition-colors hover:bg-[#f5f3fc]",
-              activeView === id && "bg-[#f0edfa] font-medium text-[#7663c8]",
+              "flex h-9 w-full items-center gap-3 rounded-md px-3 text-sm text-[#5f6075] transition-colors hover:bg-[#f5f3fc] disabled:opacity-60",
+              (activeView === id || (activeView === "project" && id === "projects")) &&
+                "bg-[#f0edfa] font-medium text-[#7663c8]",
             )}
           >
             <Icon size={16} strokeWidth={1.8} />

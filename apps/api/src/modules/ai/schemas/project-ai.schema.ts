@@ -43,6 +43,16 @@ export const transformedProjectSchema = z.object({
     icon: z.string().max(64).nullable().optional(),
     phases: z.array(phaseSchema).max(100),
     tasks: z.array(taskSchema).max(1000),
+    newMilestones: z
+      .array(
+        z.object({
+          title: z.string().trim().min(1).max(200),
+          description: z.string().max(5000).nullable(),
+          dueDate: z.iso.date(),
+        }),
+      )
+      .max(25)
+      .optional(),
   }),
 });
 

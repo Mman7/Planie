@@ -23,6 +23,7 @@ export const projects = sqliteTable(
     startDate: text("start_date"),
     dueDate: text("due_date"),
     archivedAt: integer("archived_at", { mode: "timestamp_ms" }),
+    archivedFromStatus: text("archived_from_status").$type<ProjectStatus>(),
     assistantRevision: integer("assistant_revision").notNull().default(0),
     ...timestamps,
   },
@@ -48,6 +49,20 @@ export const phases = sqliteTable(
     ...timestamps,
   },
   (table) => [index("phases_project_position_idx").on(table.projectId, table.position)],
+);
+
+export const projectTemplates = sqliteTable(
+  "project_templates",
+  {
+    id: text("id").primaryKey(),
+    ownerId: text("owner_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    plan: text("plan").notNull(),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (table) => [index("project_templates_owner_idx").on(table.ownerId)],
 );
 
 export const tasks = sqliteTable(
@@ -100,6 +115,21 @@ export const taskDependencies = sqliteTable(
     index("task_dependencies_prerequisite_idx").on(table.dependsOnTaskId),
     uniqueIndex("task_dependencies_pair_idx").on(table.taskId, table.dependsOnTaskId),
   ],
+);
+
+export const taskTimeEntries = sqliteTable(
+  "task_time_entries",
+  {
+    id: text("id").primaryKey(),
+    taskId: text("task_id")
+      .notNull()
+      .references(() => tasks.id, { onDelete: "cascade" }),
+    userId: text("user_id").references(() => user.id, { onDelete: "set null" }),
+    date: text("date").notNull(),
+    minutes: integer("minutes").notNull(),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (table) => [index("task_time_entries_task_idx").on(table.taskId)],
 );
 
 export const milestones = sqliteTable(

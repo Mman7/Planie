@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { LoaderCircle, Sparkles } from "lucide-react";
+import { LoaderCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -29,11 +29,14 @@ import {
 export function ProjectTransformationDialog({
   projectId,
   onComplete,
+  open,
+  onOpenChange,
 }: {
   projectId: string;
   onComplete: () => Promise<void>;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
 }) {
-  const [open, setOpen] = useState(false);
   const [instruction, setInstruction] = useState("");
   const [quickPrompt, setQuickPrompt] = useState("");
   const [proposal, setProposal] = useState<ProjectTransformationResponse | null>(null);
@@ -75,7 +78,7 @@ export function ProjectTransformationDialog({
       setProposal(null);
       setInstruction("");
       setQuickPrompt("");
-      setOpen(false);
+      onOpenChange(false);
     } catch (cause: unknown) {
       setError(cause instanceof Error ? cause.message : "Unable to apply this proposal");
     } finally {
@@ -84,15 +87,7 @@ export function ProjectTransformationDialog({
   };
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <Button
-        variant="outline"
-        onClick={() => {
-          setOpen(true);
-        }}
-      >
-        <Sparkles /> Transform with AI
-      </Button>
+    <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[calc(100dvh-1rem)] grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden sm:max-w-xl">
         <DialogHeader>
           <DialogTitle>Transform this project</DialogTitle>
@@ -277,11 +272,11 @@ function RawResponseDialog({
   );
 }
 
-function ProposalPreview({ proposal }: { proposal: ProjectTransformationResponse }) {
+export function ProposalPreview({ proposal }: { proposal: ProjectTransformationResponse }) {
   const phases = proposal.proposedProject.project.phases;
   const added = proposal.changes.added.map((item, index) => ({
     id: `${item.type}-${String(index)}`,
-    label: `${item.type === "phase" ? "Phase" : "Task"}: ${item.name ?? item.title ?? "Untitled"}`,
+    label: `${item.type.charAt(0).toUpperCase() + item.type.slice(1)}: ${item.name ?? item.title ?? "Untitled"}`,
   }));
   const updated = proposal.changes.updated.map((item) => ({
     id: item.id,

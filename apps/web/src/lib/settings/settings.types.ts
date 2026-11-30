@@ -30,19 +30,7 @@ export interface CalendarSettings {
   showTaskDueDates: boolean;
 }
 
-export type AIProviderType = "ANTHROPIC" | "GOOGLE" | "OPENAI";
-
-export type AIConnectionStatus =
-  | "NOT_CONFIGURED"
-  | "CONNECTED"
-  | "INVALID"
-  | "FAILED"
-  | "CHECKING";
-
-export interface AIProviderSettings {
-  provider: AIProviderType | null;
-  connectionStatus: AIConnectionStatus;
-}
+export type AIConnectionStatus = "UNCHECKED" | "CONNECTED" | "FAILED" | "CHECKING";
 
 export interface NotificationSettings {
   dueDateRemindersEnabled: boolean;
@@ -51,7 +39,6 @@ export interface NotificationSettings {
   weeklySummaryDay: number;
   weeklySummaryTime: string;
   inAppEnabled: boolean;
-  emailEnabled: boolean;
 }
 
 export interface Settings {
@@ -59,7 +46,6 @@ export interface Settings {
   workspace: WorkspaceSettings;
   workingTime: WorkingTimeSettings;
   calendar: CalendarSettings;
-  aiProvider: AIProviderSettings;
   notifications: NotificationSettings;
 }
 
@@ -91,16 +77,6 @@ export const WEEKDAY_LABELS = [
   "Saturday",
   "Sunday",
 ] as const;
-
-export const AI_PROVIDERS: {
-  id: AIProviderType;
-  name: string;
-  available: boolean;
-}[] = [
-  { id: "ANTHROPIC", name: "Anthropic Claude", available: true },
-  { id: "GOOGLE", name: "Google Gemini", available: true },
-  { id: "OPENAI", name: "OpenAI", available: true },
-];
 
 export const REMINDER_OPTIONS = [
   { value: 0, label: "On the due date" },

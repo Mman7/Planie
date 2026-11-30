@@ -12,6 +12,14 @@ export enum ProjectStatus {
   Archived = "ARCHIVED",
 }
 
+export type ProjectMemberRole = "EDITOR" | "VIEWER";
+export type ProjectRole = "OWNER" | ProjectMemberRole;
+
+export function isProjectArchived(status: string): boolean {
+  const archived: string = ProjectStatus.Archived;
+  return status === archived;
+}
+
 export enum Priority {
   Low = "LOW",
   Medium = "MEDIUM",

@@ -1,9 +1,10 @@
 import { z } from "zod";
-import { Priority, ProjectStatus, TaskStatus } from "@repo/shared";
+import { isProjectArchived, Priority, ProjectStatus, TaskStatus } from "@repo/shared";
 import type { Database } from "@repo/database";
 import {
   ConfigurationError,
   ConflictError,
+  ForbiddenError,
   NotFoundError,
   ProviderAuthenticationError,
   ProviderRequestError,
@@ -33,6 +34,50 @@ const NOT_FOUND = "Project not found";
 
 function allowsDeletion(instruction: string): boolean {
   return /\b(delete|remove|discard|merge|combine|split)\b/i.test(instruction);
+}
+
+function assertTransformAllowed(status: string, role?: ProjectSnapshot["project"]["accessRole"]) {
+  if (role === "VIEWER") throw new ForbiddenError("Viewers cannot transform the plan");
+  if (isProjectArchived(status))
+    throw new ConflictError(
+      "PROJECT_ARCHIVED",
+      "Use project settings to archive or restore a project",
+    );
+}
+
+function validateNewMilestones(record: ProjectSnapshot, proposal: TransformedProject) {
+  const key = ({ dueDate, title }: { dueDate: string; title: string }) =>
+    JSON.stringify([dueDate, title.trim().toLowerCase()]);
+  const seen = new Set(record.milestones.map(key));
+  for (const item of proposal.newMilestones ?? []) {
+    const value = key(item);
+    if (seen.has(value))
+      throw new ConflictError(
+        "DUPLICATE_MILESTONE",
+        "The AI proposal contains a duplicate milestone",
+      );
+    seen.add(value);
+  }
+}
+
+function transformationPrompt(
+  record: ProjectSnapshot,
+  original: AIProjectContext,
+  instruction: string,
+) {
+  const milestones = record.milestones.map(({ title, description, dueDate, status }) => ({
+    title,
+    description,
+    dueDate,
+    status,
+  }));
+  return buildProjectTransformationPrompt({ ...original, milestones }, instruction);
+}
+
+function generatedIds(items: { id: string | null; ref: string | null }[]) {
+  return new Map(
+    items.filter(({ id }) => id === null).map(({ ref }) => [ref ?? "", crypto.randomUUID()]),
+  );
 }
 
 function mapAiProviderError(error: unknown): never {
@@ -145,6 +190,10 @@ function changeSummary(original: AIProjectContext, proposal: TransformedProject)
     ...proposal.tasks
       .filter((task) => task.id === null)
       .map((task) => ({ type: "task", title: task.title })),
+    ...(proposal.newMilestones ?? []).map((item) => ({
+      type: "milestone",
+      title: `${item.title} (due ${item.dueDate})`,
+    })),
   ];
   const updated = proposal.tasks.flatMap((task) => {
     if (!task.id) return [];
@@ -324,15 +373,18 @@ export function createProjectAiService(database: Database, provider: AIProvider)
       const startedAt = Date.now();
       const record = await loadProjectSnapshot(database, ownerId, projectId);
       if (!record) throw new NotFoundError("PROJECT_NOT_FOUND", NOT_FOUND);
+      assertTransformAllowed(record.project.status, record.project.accessRole);
       const original = contextFrom(record);
       const result = await provider
         .generateStructuredOutput({
-          prompt: buildProjectTransformationPrompt(original, instruction),
+          prompt: transformationPrompt(record, original, instruction),
           schema: transformedProjectGeminiSchema,
           parse: (value) => transformedProjectSchema.parse(value).project,
         })
         .catch(mapAiProviderError);
+      if (result.status) assertTransformAllowed(result.status);
       validateTransformedProject(original, result, { allowDeletions: allowsDeletion(instruction) });
+      validateNewMilestones(record, result);
       const proposalId = crypto.randomUUID();
       await repository.saveProposal({
         id: proposalId,
@@ -377,6 +429,7 @@ export function createProjectAiService(database: Database, provider: AIProvider)
       const proposalRecord = await pendingProposal(ownerId, projectId, proposalId);
       const current = await loadProjectSnapshot(database, ownerId, projectId);
       if (!current) throw new NotFoundError("PROJECT_NOT_FOUND", NOT_FOUND);
+      assertTransformAllowed(current.project.status, current.project.accessRole);
       const original = contextFrom(current);
       const projectRevision = current.project.assistantRevision;
       if (
@@ -390,17 +443,11 @@ export function createProjectAiService(database: Database, provider: AIProvider)
       const proposed = transformedProjectSchema.parse({
         project: JSON.parse(proposalRecord.proposal) as unknown,
       }).project;
+      if (proposed.status) assertTransformAllowed(proposed.status);
       validateTransformedProject(original, proposed, { allowDeletions: true });
-      const taskIds = new Map(
-        proposed.tasks
-          .filter((task) => task.id === null)
-          .map((task) => [task.ref ?? "", crypto.randomUUID()]),
-      );
-      const phaseIds = new Map(
-        proposed.phases
-          .filter((phase) => phase.id === null)
-          .map((phase) => [phase.ref ?? "", crypto.randomUUID()]),
-      );
+      validateNewMilestones(current, proposed);
+      const taskIds = generatedIds(proposed.tasks);
+      const phaseIds = generatedIds(proposed.phases);
       await repository
         .apply({
           proposalId,

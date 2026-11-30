@@ -1,9 +1,5 @@
-import { useEffect, useState } from "react";
-import { Check, Copy, Plus, Sparkles, Trash2 } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
 import { TaskStatus } from "@repo/shared";
-import { Button } from "@/components/ui/button";
-import { Progress } from "@/components/ui/progress";
-import { Badge } from "@/components/ui/badge";
 import type { CurrentUser } from "@/lib/auth";
 import {
   getAllProjectTasks,
@@ -15,17 +11,22 @@ import {
   type UpdatePhasePayload,
   type UpdateTaskPayload,
 } from "@/lib/planner-types";
-import { cn, PageHeader, statusClasses } from "../view-common";
 import { CreateTaskDialog } from "./create-task-dialog";
-import { PhaseFormDialog } from "./phase-dialogs";
-import { ConfirmDialog } from "./phase-group";
-import { formatProjectDate, ProjectOverview } from "./project-overview";
+import { ProjectOverview } from "./project-overview";
 import { ProjectSettings } from "./project-settings";
 import { TaskContent } from "./project-task";
 import { TaskDetailsDialog } from "./task-details-dialog";
 import { Timeline } from "./project-timeline";
-import { ProjectKanban } from "./project-kanban";
-import { ProjectTransformationDialog } from "./project-transformation-dialog";
+import {
+  DEFAULT_BOARD_FILTERS,
+  KanbanToolbar,
+  ProjectKanban,
+  type BoardFilters,
+} from "./project-kanban";
+import { ProjectHeader, ProjectNavigation } from "./ProjectHeader";
+import { ArchivedProjectView } from "./ArchivedProjectView";
+import { ArchiveProjectAction } from "./ArchiveProjectAction";
+import { ProjectMembers } from "./ProjectMembers";
 
 export function ProjectView({
   project,
@@ -78,7 +79,8 @@ export function ProjectView({
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const [highlightedTaskId, setHighlightedTaskId] = useState<string | null>(requestedTaskId);
   const [highlightRequest, setHighlightRequest] = useState(requestedTaskId ? 1 : 0);
-  const allTasks = getAllProjectTasks(project);
+  const [boardFilters, setBoardFilters] = useState(DEFAULT_BOARD_FILTERS);
+  const allTasks = useMemo(() => getAllProjectTasks(project), [project]);
   const selectedTask = allTasks.find((item) => item.id === selectedTaskId) ?? null;
 
   useEffect(() => {
@@ -89,26 +91,46 @@ export function ProjectView({
     setCreateTaskContext({ open: true, phaseId, status });
   };
 
+  if (project.archived || project.accessRole === "VIEWER")
+    return <ArchivedProjectView key={project.id} project={project} onRefresh={onRefresh} />;
+  const activeTab = project.accessRole === "EDITOR" && tab === "settings" ? "tasks" : tab;
   return (
-    <div>
-      <ProjectControls
+    <div className="min-w-0">
+      <ProjectHeader
         project={project}
-        tab={tab}
-        onTabChange={onTabChange}
         onAssistant={onAssistant}
         onRefresh={onRefresh}
-        onAddPhase={onAddPhase}
         onDeleteProject={onDeleteProject}
         onAddTask={() => {
           openCreateTask(null);
         }}
       />
+      <div className="mb-4 flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-border pb-1">
+        <ProjectNavigation
+          tab={activeTab}
+          canManageProject={project.accessRole === "OWNER"}
+          onTabChange={onTabChange}
+          onAddPhase={onAddPhase}
+        />
+        {activeTab === "kanban" && (
+          <KanbanToolbar
+            filters={boardFilters}
+            phases={project.phases}
+            onChange={setBoardFilters}
+          />
+        )}
+      </div>
       <ProjectTabBody
-        tab={tab}
+        tab={activeTab}
+        boardFilters={boardFilters}
+        onTodoOrderChange={(todoOrder) => {
+          setBoardFilters((filters) => ({ ...filters, todoOrder }));
+        }}
         project={project}
         allTasks={allTasks}
         currentUser={currentUser}
         onUpdateTask={onUpdateTask}
+        onRefresh={onRefresh}
         onTabChange={onTabChange}
         highlightedTaskId={highlightedTaskId}
         highlightRequest={highlightRequest}
@@ -129,6 +151,12 @@ export function ProjectView({
           openCreateTask(null, status);
         }}
       />
+      {tab === "settings" && project.accessRole === "OWNER" && (
+        <div className="mt-4 max-w-2xl space-y-4">
+          <ArchiveProjectAction project={project} onRefresh={onRefresh} />
+          <ProjectMembers project={project} onRefresh={onRefresh} />
+        </div>
+      )}
       <ProjectViewModals
         project={project}
         projects={projects}
@@ -158,10 +186,13 @@ export function ProjectView({
 
 function ProjectTabBody({
   tab,
+  boardFilters,
+  onTodoOrderChange,
   project,
   allTasks,
   currentUser,
   onUpdateTask,
+  onRefresh,
   onTabChange,
   highlightedTaskId,
   highlightRequest,
@@ -177,10 +208,13 @@ function ProjectTabBody({
   onAddTask,
 }: {
   tab: ProjectTab;
+  boardFilters: BoardFilters;
+  onTodoOrderChange: (order: BoardFilters["todoOrder"]) => void;
   project: Project;
   allTasks: Task[];
   currentUser: CurrentUser | null;
   onUpdateTask: (task: Task, input: UpdateTaskPayload) => Promise<void>;
+  onRefresh: () => Promise<void>;
   onTabChange: (tab: ProjectTab) => void;
   highlightedTaskId: string | null;
   highlightRequest: number;
@@ -212,7 +246,9 @@ function ProjectTabBody({
   if (tab === "kanban") {
     return (
       <ProjectKanban
-        key={allTasks.map((task) => `${task.id}:${task.status}:${String(task.position)}`).join("|")}
+        key={project.id}
+        filters={boardFilters}
+        onTodoOrderChange={onTodoOrderChange}
         project={project}
         tasks={allTasks}
         currentUser={currentUser}
@@ -236,6 +272,8 @@ function ProjectTabBody({
       onToggle={onToggleTask}
       onSelectTask={onSelectTask}
       onDelete={onDeleteTask}
+      onUpdateTask={onUpdateTask}
+      onRefresh={onRefresh}
       onAddTaskInPhase={onAddTaskInPhase}
       onUpdatePhase={onUpdatePhase}
       onReorderPhases={onReorderPhases}
@@ -287,6 +325,7 @@ function ProjectViewModals({
       )}
       {selectedTask && (
         <TaskDetailsDialog
+          key={selectedTask.id}
           task={selectedTask}
           project={project}
           currentUser={currentUser}
@@ -297,163 +336,6 @@ function ProjectViewModals({
           onNavigateToTask={onNavigateToTask}
         />
       )}
-    </>
-  );
-}
-
-function ProjectControlButtons({
-  project,
-  onRefresh,
-  onDelete,
-  onAssistant,
-  onAddTask,
-  onAddPhase,
-}: {
-  project: Project;
-  onDelete: () => void;
-  onAssistant: () => void;
-  onAddTask: () => void;
-  onAddPhase: () => void;
-  onRefresh: () => Promise<void>;
-}) {
-  const [copied, setCopied] = useState(false);
-
-  const copyProjectJson = async () => {
-    await navigator.clipboard.writeText(JSON.stringify(project, null, 2));
-    setCopied(true);
-    window.setTimeout(() => {
-      setCopied(false);
-    }, 2000);
-  };
-
-  return (
-    <div className="flex flex-wrap gap-2">
-      <Button variant="ghost" size="icon" onClick={onDelete} title="Delete project">
-        <Trash2 />
-      </Button>
-      <Button variant="outline" onClick={onAssistant}>
-        <Sparkles />
-        Ask AI
-      </Button>
-      <ProjectTransformationDialog projectId={project.id} onComplete={onRefresh} />
-      <Button variant="outline" onClick={() => void copyProjectJson()}>
-        {copied ? <Check /> : <Copy />}
-        {copied ? "Copied" : "Copy JSON"}
-      </Button>
-      <Button onClick={onAddTask}>
-        <Plus />
-        Add task
-      </Button>
-      <Button variant="outline" onClick={onAddPhase}>
-        <Plus />
-        Add phase
-      </Button>
-    </div>
-  );
-}
-
-function ProjectControls({
-  project,
-  tab,
-  onTabChange,
-  onAssistant,
-  onAddTask,
-  onAddPhase,
-  onDeleteProject,
-  onRefresh,
-}: {
-  project: Project;
-  tab: ProjectTab;
-  onTabChange: (tab: ProjectTab) => void;
-  onAssistant: () => void;
-  onAddTask: () => void;
-  onAddPhase: (input: CreatePhasePayload) => Promise<string>;
-  onDeleteProject: () => Promise<void>;
-  onRefresh: () => Promise<void>;
-}) {
-  const [deleteOpen, setDeleteOpen] = useState(false);
-  const [addPhaseOpen, setAddPhaseOpen] = useState(false);
-  return (
-    <>
-      <PageHeader
-        title={project.name}
-        description={project.description}
-        descriptionClassName="max-w-[560px] overflow-hidden [display:-webkit-box] [-webkit-box-orient:vertical] [-webkit-line-clamp:2]"
-        action={
-          <ProjectControlButtons
-            project={project}
-            onRefresh={onRefresh}
-            onDelete={() => {
-              setDeleteOpen(true);
-            }}
-            onAssistant={onAssistant}
-            onAddTask={onAddTask}
-            onAddPhase={() => {
-              setAddPhaseOpen(true);
-            }}
-          />
-        }
-      />
-      <ProjectMeta project={project} tab={tab} onTabChange={onTabChange} />
-      <ConfirmDialog
-        open={deleteOpen}
-        onOpenChange={setDeleteOpen}
-        title={`Delete ${project.name}?`}
-        description="This will permanently delete the project, phases, and tasks."
-        onConfirm={onDeleteProject}
-      />
-      {addPhaseOpen && (
-        <PhaseFormDialog
-          title="Add a phase"
-          submitLabel="Add phase"
-          onClose={() => {
-            setAddPhaseOpen(false);
-          }}
-          onSubmit={async (input) => {
-            await onAddPhase(input);
-          }}
-        />
-      )}
-    </>
-  );
-}
-
-function ProjectMeta({
-  project,
-  tab,
-  onTabChange,
-}: {
-  project: Project;
-  tab: ProjectTab;
-  onTabChange: (tab: ProjectTab) => void;
-}) {
-  return (
-    <>
-      <div className="mb-5 flex flex-wrap items-center gap-4 text-xs text-[#77788a]">
-        <Badge className={statusClasses[project.status]}>{project.status}</Badge>
-        <div className="flex items-center gap-2">
-          <Progress value={project.progress} className="h-1.5 w-36" />
-          <span>{project.progress}% done</span>
-        </div>
-        <span>Start {formatProjectDate(project.startDate)}</span>
-        <span>Target {formatProjectDate(project.dueDate)}</span>
-      </div>
-      <div className="mb-5 flex gap-6 border-b border-[#e2e4ec]">
-        {(["overview", "tasks", "kanban", "timeline", "settings"] as const).map((item) => (
-          <button
-            key={item}
-            onClick={() => {
-              onTabChange(item);
-            }}
-            className={cn(
-              "border-b-2 border-transparent pb-3 text-sm capitalize text-[#77788a]",
-              tab === item && "border-[#7663c8] font-medium text-[#7663c8]",
-            )}
-          >
-            {item}
-          </button>
-        ))}
-      </div>
     </>
   );
 }

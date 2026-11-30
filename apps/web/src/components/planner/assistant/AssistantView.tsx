@@ -2,9 +2,10 @@
 
 import { useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { Pencil, Trash2 } from "lucide-react";
+import { PanelLeft, Pencil, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { cn } from "@/lib/utils";
 import { usePlannerLayout } from "../planner-layout";
 import { AssistantWelcome, ChatComposer } from "./ChatComposer";
 import { ChatMessages } from "./ChatMessages";
@@ -31,7 +32,7 @@ function ConversationHeader({
       <div className="flex min-w-0 items-center gap-1">
         {rename && chat.active ? (
           <form
-            className="flex items-center gap-2"
+            className="flex min-w-0 items-center gap-2"
             onSubmit={(event) => {
               event.preventDefault();
               const title = new FormData(event.currentTarget).get("title");
@@ -64,7 +65,7 @@ function ConversationHeader({
           </form>
         ) : (
           <>
-            <p className="max-w-70 truncate text-sm font-semibold">
+            <p className="min-w-0 truncate text-sm font-semibold sm:max-w-70">
               {chat.active?.title ?? "Assistant"}
             </p>
             {chat.active && (
@@ -98,7 +99,7 @@ function ConversationHeader({
         value={chat.projectId ?? ""}
         aria-label="Project context"
         disabled={Boolean(chat.busy)}
-        className="max-w-full rounded-md border bg-white px-2 py-1.5 text-sm focus-visible:outline-2 focus-visible:outline-primary"
+        className="min-w-0 max-w-full truncate rounded-md border bg-white px-2 py-1.5 text-sm focus-visible:outline-2 focus-visible:outline-primary sm:max-w-56"
         onChange={(event) => {
           chat.changeProject(event.target.value || null);
         }}
@@ -240,14 +241,34 @@ function AssistantScreen() {
   const { projects, refreshProjects } = usePlannerLayout();
   const chat = useAssistantChat(refreshProjects);
   const [draft, setDraft] = useState("");
+  const [historyOpen, setHistoryOpen] = useState(false);
   const busy = Boolean(chat.busy);
   function suggest(text: string) {
     setDraft(text);
     document.getElementById("assistant-message")?.focus();
   }
   return (
-    <section className="grid h-full min-h-0 overflow-hidden rounded-xl border border-[#e9e7f2] bg-white lg:grid-cols-[15rem_minmax(0,1fr)] lg:grid-rows-1">
-      <div className="min-h-0 overflow-auto">
+    <section className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border border-[#e9e7f2] bg-white lg:grid lg:grid-cols-[minmax(0,13rem)_minmax(0,1fr)] lg:grid-rows-1 xl:grid-cols-[minmax(0,15rem)_minmax(0,1fr)]">
+      <div className="shrink-0 border-b border-[#e9e7f2] px-3 py-1.5 lg:hidden">
+        <Button
+          type="button"
+          variant="ghost"
+          aria-expanded={historyOpen}
+          aria-controls="assistant-history"
+          onClick={() => {
+            setHistoryOpen((open) => !open);
+          }}
+        >
+          <PanelLeft /> Conversation history
+        </Button>
+      </div>
+      <div
+        id="assistant-history"
+        className={cn(
+          "min-h-0 min-w-0 shrink-0 flex-col overflow-hidden border-[#e9e7f2] bg-[#faf9fd] lg:flex lg:max-h-none lg:border-r",
+          historyOpen ? "flex max-h-[min(14rem,35dvh)] border-b lg:border-b-0" : "hidden",
+        )}
+      >
         <ConversationSidebar
           conversations={chat.conversations.data ?? []}
           selected={chat.active?.id}
@@ -255,10 +276,12 @@ function AssistantScreen() {
           onNew={() => {
             chat.newConversation();
             setDraft("");
+            setHistoryOpen(false);
           }}
           onOpen={(id) => {
             chat.open(id);
             setDraft("");
+            setHistoryOpen(false);
           }}
         />
         {chat.conversations.isError && (
@@ -273,7 +296,7 @@ function AssistantScreen() {
           </Button>
         )}
       </div>
-      <div className="flex min-h-0 min-w-0 flex-col">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
         <ConversationHeader key={chat.active?.id ?? "new"} chat={chat} projects={projects} />
         <ConversationBody chat={chat} onSuggest={suggest} />
         <ConversationComposer chat={chat} draft={draft} setDraft={setDraft} />

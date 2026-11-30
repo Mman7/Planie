@@ -6,6 +6,11 @@ import { API_URL } from "@/lib/auth";
 
 type FormSubmitEvent = Parameters<NonNullable<ComponentProps<"form">["onSubmit"]>>[0];
 
+function afterLoginPath() {
+  const next = new URLSearchParams(window.location.search).get("next");
+  return next && /^\/invite\/[0-9a-f-]{36}$/i.test(next) ? next : "/";
+}
+
 export default function LoginPage() {
   const router = useRouter();
   const [mode, setMode] = useState<"login" | "register">("login");
@@ -46,7 +51,7 @@ export default function LoginPage() {
       return;
     }
 
-    router.replace("/");
+    router.replace(afterLoginPath());
   }
 
   return (

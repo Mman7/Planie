@@ -57,6 +57,48 @@
       "when": 1796053700000,
       "tag": "0007_assistant_confirmation_expiry",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1796060650457,
+      "tag": "0008_wandering_jocasta",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "6",
+      "when": 1796060887512,
+      "tag": "0009_faulty_hawkeye",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1796061120238,
+      "tag": "0010_easy_domino",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "6",
+      "when": 1796061497694,
+      "tag": "0011_friendly_vance_astro",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "6",
+      "when": 1796061864206,
+      "tag": "0012_sour_the_hunter",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "6",
+      "when": 1796062622155,
+      "tag": "0013_sparkling_golden_guardian",
+      "breakpoints": true
     }
   ]
 }

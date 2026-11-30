@@ -26,7 +26,7 @@ export function ConversationSidebar({
   );
   return (
     <aside
-      className="flex min-h-0 flex-col gap-3 border-b border-[#e9e7f2] bg-[#faf9fd] p-3 lg:border-r lg:border-b-0 lg:p-4"
+      className="flex min-h-0 min-w-0 flex-1 flex-col gap-2 p-3 lg:gap-3 lg:p-4"
       aria-label="Conversation history"
     >
       <Button
@@ -37,7 +37,7 @@ export function ConversationSidebar({
       >
         <Plus /> New conversation
       </Button>
-      <div className="relative">
+      <div className="relative shrink-0">
         <Search className="pointer-events-none absolute top-2.5 left-2.5 size-4 text-muted-foreground" />
         <Input
           value={search}
@@ -49,7 +49,7 @@ export function ConversationSidebar({
           className="bg-white pl-8"
         />
       </div>
-      <div className="flex max-h-24 gap-1 overflow-auto lg:max-h-none lg:flex-col">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-1 overflow-y-auto">
         {filtered.length === 0 && (
           <p className="p-2 text-xs text-muted-foreground">
             {search ? "No conversations match." : "No conversations yet."}
@@ -65,12 +65,12 @@ export function ConversationSidebar({
               onOpen(conversation.id);
             }}
             className={cn(
-              "flex min-w-0 shrink-0 items-center gap-2 rounded-md px-2.5 py-2 text-left text-sm hover:bg-[#f2eff9] focus-visible:outline-2 focus-visible:outline-primary lg:shrink",
+              "flex w-full min-w-0 shrink-0 items-center gap-2 rounded-md px-2.5 py-2 text-left text-sm hover:bg-[#f2eff9] focus-visible:outline-2 focus-visible:outline-primary",
               selected === conversation.id && "bg-[#ede8fa] font-medium text-[#5e4eb2]",
             )}
           >
             <MessageSquare className="size-4 shrink-0" />
-            <span className="max-w-45 truncate lg:max-w-none">{conversation.title}</span>
+            <span className="min-w-0 truncate">{conversation.title}</span>
           </button>
         ))}
       </div>

@@ -55,4 +55,5 @@ export interface ProjectReplacement {
   icon?: string | null;
   phases: ReplacementPhase[];
   tasks: ReplacementTask[];
+  newMilestones?: { title: string; description: string | null; dueDate: string }[];
 }

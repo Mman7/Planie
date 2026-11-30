@@ -4,6 +4,8 @@ import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import type { CurrentUser } from "@/lib/auth";
 import { getAllProjectTasks, type Project, type Task } from "@/lib/planner-types";
+import { ProjectMilestones } from "./ProjectMilestones";
+import { ProjectMembers } from "./ProjectMembers";
 
 export function formatProjectDate(value?: string | null): string {
   if (!value) {
@@ -154,6 +156,8 @@ export function ProjectOverview({
           </div>
         </div>
       </div>
+      {project.id && <ProjectMilestones key={project.id} projectId={project.id} />}
+      {project.id && <ProjectMembers project={project} />}
     </div>
   );
 }

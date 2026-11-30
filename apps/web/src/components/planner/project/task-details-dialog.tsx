@@ -1,5 +1,10 @@
-import { useState } from "react";
-import { AlertTriangle, Lock, Plus, X } from "lucide-react";
+import { ProjectAssigneeSelect } from "./ProjectAssigneeSelect";
+import { useState, type ReactNode } from "react";
+import { format, parseISO } from "date-fns";
+import { TaskComments } from "./TaskComments";
+import { TaskLabels } from "./TaskLabels";
+import { TaskTimeEntries } from "./TaskTimeEntries";
+import { AlertTriangle, ChevronRight, Lock, Plus, X } from "lucide-react";
 import { getBlockingTaskIds, isTaskBlocked, validateTaskDependency } from "@repo/scheduling-engine";
 import { Priority, TaskStatus, isTaskOutsidePhaseDates, validateDateRange } from "@repo/shared";
 import { Badge } from "@/components/ui/badge";
@@ -29,7 +34,7 @@ import {
   type Task,
   type UpdateTaskPayload,
 } from "@/lib/planner-types";
-import { priorityLabels, taskStatusLabels } from "../view-common";
+import { cn, priorityLabels, statusClasses, taskStatusLabels } from "../view-common";
 
 const NO_PHASE_VALUE = "__none__";
 const UNASSIGNED_USER = "__unassigned__";
@@ -145,117 +150,207 @@ export function TaskDetailsDialog({
         if (!open) onClose();
       }}
     >
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
-        <TaskDetailsHeader project={project} task={task} blocked={blocked} />
-        <div className="space-y-4">
-          <TaskDetailsFields
-            form={form}
-            project={project}
-            currentUser={currentUser}
-            outsidePhaseWarning={outsidePhaseWarning}
-            onPatch={patchForm}
-          />
-          <TaskDependenciesSection
-            task={task}
-            project={project}
-            allTasks={allTasks}
-            onAddDependency={onAddDependency}
-            onRemoveDependency={onRemoveDependency}
-            onNavigateToTask={onNavigateToTask}
-            onError={setError}
-          />
-          {error && <p className="text-xs text-red-600">{error}</p>}
+      <DialogContent className="max-h-[calc(100dvh-2rem)] min-h-[min(40rem,calc(100dvh-2rem))] grid-rows-[minmax(0,1fr)_auto] gap-0 overflow-hidden rounded-2xl bg-white p-0 shadow-2xl sm:max-w-120">
+        <div className="min-h-0 overflow-y-auto px-4 pt-6 pb-3 sm:px-6">
+          <TaskDetailsHeader project={project} form={form} blocked={blocked} onPatch={patchForm} />
+          <div className="my-3 space-y-1.5">
+            <TaskStatusPriorityRow form={form} onPatch={patchForm} />
+            <ProjectAssigneeSelect
+              compact
+              projectId={project.id}
+              currentUser={currentUser}
+              value={form.assigneeId}
+              onChange={(assigneeId) => {
+                patchForm({ assigneeId });
+              }}
+            />
+            <TaskSection title="Schedule" summary={scheduleSummary(form)} subtle>
+              <TaskPhaseField form={form} project={project} onPatch={patchForm} />
+              <TaskDateRow
+                form={form}
+                outsidePhaseWarning={outsidePhaseWarning}
+                onPatch={patchForm}
+              />
+            </TaskSection>
+          </div>
+          <div className="divide-y divide-[#ece7f2] border-y border-[#ece7f2]">
+            <TaskSection title="Depends on" summary={dependencySummary(task, project, allTasks)}>
+              <TaskDependenciesSection
+                task={task}
+                project={project}
+                allTasks={allTasks}
+                onAddDependency={onAddDependency}
+                onRemoveDependency={onRemoveDependency}
+                onNavigateToTask={onNavigateToTask}
+                onError={setError}
+              />
+            </TaskSection>
+            <TaskSection title="Labels">
+              <TaskLabels projectId={project.id} taskId={task.id} />
+            </TaskSection>
+            <TaskSection title="Time log">
+              <TaskTimeEntries projectId={project.id} taskId={task.id} userId={currentUser?.id} />
+            </TaskSection>
+            <TaskSection title="Comments">
+              <TaskComments taskId={task.id} projectId={project.id} userId={currentUser?.id} />
+            </TaskSection>
+          </div>
+          {error && (
+            <p className="mt-2 text-sm text-red-700" role="alert">
+              {error}
+            </p>
+          )}
         </div>
-        <DialogFooter>
-          <Button variant="outline" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button
-            disabled={!form.title.trim() || saving}
-            onClick={() => {
-              void handleSave();
-            }}
-          >
-            {saving ? "Saving..." : "Save changes"}
-          </Button>
-        </DialogFooter>
+        <TaskDetailsFooter
+          saving={saving}
+          valid={Boolean(form.title.trim())}
+          onCancel={onClose}
+          onSave={handleSave}
+        />
       </DialogContent>
     </Dialog>
   );
 }
 
-function TaskDetailsHeader({
-  project,
-  task,
-  blocked,
+function TaskDetailsFooter({
+  saving,
+  valid,
+  onCancel,
+  onSave,
 }: {
-  project: Project;
-  task: Task;
-  blocked: boolean;
+  saving: boolean;
+  valid: boolean;
+  onCancel: () => void;
+  onSave: () => Promise<void>;
 }) {
   return (
-    <DialogHeader>
-      <DialogTitle className="flex items-center gap-2">
-        Task Details
-        {blocked && (
-          <Badge className="bg-[#fbf2df] text-[#a7803d]">
-            <Lock size={12} className="mr-1" />
-            Blocked
-          </Badge>
-        )}
-      </DialogTitle>
-      <DialogDescription>
-        Project: {project.name}
-        {task.completedAt ? ` · Completed ${new Date(task.completedAt).toLocaleString()}` : ""}
-      </DialogDescription>
-    </DialogHeader>
+    <DialogFooter className="m-0 flex-row flex-wrap justify-end border-[#ece7f2] bg-white px-4 py-3 sm:px-6">
+      <Button variant="outline" onClick={onCancel} className="h-10 bg-white px-4">
+        Cancel
+      </Button>
+      <Button
+        disabled={!valid || saving}
+        onClick={() => {
+          void onSave();
+        }}
+        className="h-10 px-4"
+      >
+        {saving ? "Saving…" : "Save changes"}
+      </Button>
+    </DialogFooter>
   );
 }
 
-function TaskDetailsFields({
-  form,
-  project,
-  currentUser,
-  outsidePhaseWarning,
-  onPatch,
-}: {
-  form: DetailsFormState;
-  project: Project;
-  currentUser: CurrentUser | null;
-  outsidePhaseWarning: boolean;
-  onPatch: (patch: Partial<DetailsFormState>) => void;
-}) {
+interface TaskSectionProps {
+  title: string;
+  summary?: string;
+  subtle?: boolean;
+  children: ReactNode;
+}
+
+function TaskSection({ title, summary, subtle, children }: TaskSectionProps) {
+  const [visited, setVisited] = useState(false);
   return (
-    <>
-      <label className="block text-sm font-medium">
-        Title
+    <details
+      className="group/task-section"
+      onToggle={(event) => {
+        if (event.currentTarget.open) setVisited(true);
+      }}
+    >
+      <summary
+        className={cn(
+          "grid cursor-pointer list-none items-center gap-2 rounded focus-visible:outline-2 focus-visible:outline-primary [&::-webkit-details-marker]:hidden",
+          subtle
+            ? "min-h-8 grid-cols-[5.75rem_minmax(0,1fr)_auto] text-xs"
+            : "min-h-11 grid-cols-[auto_minmax(0,1fr)_auto] text-sm",
+        )}
+      >
+        <span className={subtle ? "text-[#6b637d]" : "font-medium"}>{title}</span>
+        {summary ? (
+          <span className={cn("truncate text-[#6b637d]", !subtle && "text-right")}>{summary}</span>
+        ) : (
+          <span />
+        )}
+        <ChevronRight
+          aria-hidden="true"
+          className="size-4 text-[#6b637d] group-open/task-section:rotate-90"
+        />
+      </summary>
+      {visited && <div className="space-y-2 pb-3">{children}</div>}
+    </details>
+  );
+}
+
+function scheduleSummary(form: DetailsFormState) {
+  const dates = [...new Set([form.startDate, form.dueDate].filter(Boolean))].map((date) =>
+    format(parseISO(date), "MMM d"),
+  );
+  const minutes = Number(form.estimatedMinutes);
+  const estimate = minutes > 0 ? formatEstimate(minutes) : "";
+  return [dates.join(" → "), estimate].filter(Boolean).join(" · ") || "Not scheduled";
+}
+
+function formatEstimate(minutes: number) {
+  const hours = Math.floor(minutes / 60);
+  const remainder = minutes % 60;
+  return [hours > 0 ? `${String(hours)}h` : "", remainder > 0 ? `${String(remainder)}m` : ""]
+    .filter(Boolean)
+    .join(" ");
+}
+
+function dependencySummary(task: Task, project: Project, allTasks: Task[]) {
+  const ids = new Set(
+    project.dependencies
+      .filter((edge) => edge.taskId === task.id)
+      .map((edge) => edge.dependsOnTaskId),
+  );
+  const names = allTasks.filter((item) => ids.has(item.id)).map((item) => item.name);
+  return names.join(", ") || "None";
+}
+
+interface TaskHeaderProps {
+  project: Project;
+  form: DetailsFormState;
+  blocked: boolean;
+  onPatch: (patch: Partial<DetailsFormState>) => void;
+}
+
+function TaskDetailsHeader({ project, form, blocked, onPatch }: TaskHeaderProps) {
+  const phase = project.phases.find((item) => item.id === form.phaseId);
+  return (
+    <DialogHeader className="gap-1.5 pr-8">
+      <DialogTitle className="sr-only">{form.title || "Task details"}</DialogTitle>
+      <DialogDescription className="truncate text-xs text-[#6b637d]">
+        {project.name} / {phase?.name ?? "Unassigned"}
+      </DialogDescription>
+      <label>
+        <span className="sr-only">Task title</span>
         <Input
           value={form.title}
           onChange={(event) => {
             onPatch({ title: event.target.value });
           }}
-          className="mt-1.5"
+          className="h-auto rounded-md border-0 px-0 py-1 text-xl font-semibold tracking-tight shadow-none focus-visible:ring-1 md:text-xl"
         />
       </label>
-      <label className="block text-sm font-medium">
-        Description
+      <label>
+        <span className="sr-only">Task description</span>
         <Textarea
           value={form.description}
+          placeholder="Add a description"
           onChange={(event) => {
             onPatch({ description: event.target.value });
           }}
-          className="mt-1.5 min-h-20"
+          className="min-h-7 resize-y rounded-md border-0 px-0 py-0.5 text-sm text-[#6b637d] shadow-none focus-visible:ring-1"
         />
       </label>
-      <TaskStatusPriorityRow form={form} onPatch={onPatch} />
-      <TaskPhaseAssigneeRow
-        form={form}
-        project={project}
-        currentUser={currentUser}
-        onPatch={onPatch}
-      />
-      <TaskDateRow form={form} outsidePhaseWarning={outsidePhaseWarning} onPatch={onPatch} />
-    </>
+      {blocked && (
+        <Badge className="bg-[#fbefd9] text-[#815015]">
+          <Lock className="mr-1 size-3" />
+          Blocked
+        </Badge>
+      )}
+    </DialogHeader>
   );
 }
 
@@ -267,8 +362,8 @@ function TaskStatusPriorityRow({
   onPatch: (patch: Partial<DetailsFormState>) => void;
 }) {
   return (
-    <div className="grid gap-3 sm:grid-cols-2">
-      <label className="block text-sm font-medium">
+    <div className="space-y-1.5">
+      <label className="grid grid-cols-[5.75rem_minmax(0,1fr)] items-center text-xs text-[#6b637d]">
         Status
         <Select
           value={form.status}
@@ -276,7 +371,13 @@ function TaskStatusPriorityRow({
             if (value) onPatch({ status: value });
           }}
         >
-          <SelectTrigger className="mt-1.5 w-full">
+          <SelectTrigger
+            aria-label="Status"
+            className={cn(
+              "h-8 w-fit rounded-full border-0 px-3 font-medium",
+              statusClasses[form.status],
+            )}
+          >
             <SelectValue>{taskStatusLabels[form.status]}</SelectValue>
           </SelectTrigger>
           <SelectContent>
@@ -288,7 +389,7 @@ function TaskStatusPriorityRow({
           </SelectContent>
         </Select>
       </label>
-      <label className="block text-sm font-medium">
+      <label className="grid grid-cols-[5.75rem_minmax(0,1fr)] items-center text-xs text-[#6b637d]">
         Priority
         <Select
           value={form.priority}
@@ -296,7 +397,10 @@ function TaskStatusPriorityRow({
             if (value) onPatch({ priority: value });
           }}
         >
-          <SelectTrigger className="mt-1.5 w-full">
+          <SelectTrigger
+            aria-label="Priority"
+            className="h-8 w-fit border-0 bg-transparent px-2 text-foreground shadow-none"
+          >
             <SelectValue>{priorityLabels[form.priority]}</SelectValue>
           </SelectTrigger>
           <SelectContent>
@@ -312,63 +416,39 @@ function TaskStatusPriorityRow({
   );
 }
 
-function TaskPhaseAssigneeRow({
+function TaskPhaseField({
   form,
   project,
-  currentUser,
   onPatch,
 }: {
   form: DetailsFormState;
   project: Project;
-  currentUser: CurrentUser | null;
   onPatch: (patch: Partial<DetailsFormState>) => void;
 }) {
   const selectedPhase = project.phases.find((phase) => phase.id === form.phaseId);
-  const selectedAssignee = currentUser?.id === form.assigneeId ? currentUser.name : null;
 
   return (
-    <div className="grid gap-3 sm:grid-cols-2">
-      <label className="block text-sm font-medium">
-        Phase
-        <Select
-          value={form.phaseId}
-          onValueChange={(value) => {
-            onPatch({ phaseId: value ?? NO_PHASE_VALUE });
-          }}
-        >
-          <SelectTrigger className="mt-1.5 w-full">
-            <SelectValue>{selectedPhase?.name ?? "Unassigned"}</SelectValue>
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value={NO_PHASE_VALUE}>Unassigned</SelectItem>
-            {project.phases.map((phase) => (
-              <SelectItem key={phase.id} value={phase.id}>
-                {phase.name}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </label>
-      <label className="block text-sm font-medium">
-        Assignee
-        <Select
-          value={form.assigneeId}
-          onValueChange={(value) => {
-            onPatch({ assigneeId: value ?? UNASSIGNED_USER });
-          }}
-        >
-          <SelectTrigger className="mt-1.5 w-full">
-            <SelectValue>{selectedAssignee ?? "Unassigned"}</SelectValue>
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value={UNASSIGNED_USER}>Unassigned</SelectItem>
-            {currentUser && (
-              <SelectItem value={currentUser.id}>Myself ({currentUser.name})</SelectItem>
-            )}
-          </SelectContent>
-        </Select>
-      </label>
-    </div>
+    <label className="block text-sm font-medium">
+      Phase
+      <Select
+        value={form.phaseId}
+        onValueChange={(value) => {
+          onPatch({ phaseId: value ?? NO_PHASE_VALUE });
+        }}
+      >
+        <SelectTrigger className="mt-1.5 w-full">
+          <SelectValue>{selectedPhase?.name ?? "Unassigned"}</SelectValue>
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value={NO_PHASE_VALUE}>Unassigned</SelectItem>
+          {project.phases.map((phase) => (
+            <SelectItem key={phase.id} value={phase.id}>
+              {phase.name}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </label>
   );
 }
 
@@ -469,10 +549,7 @@ function TaskDependenciesSection({
   };
 
   return (
-    <div className="border-t border-[#e5e7ef] pt-3">
-      <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-[#77788a]">
-        Dependencies (Prerequisites)
-      </p>
+    <div>
       <div className="space-y-1.5">
         {taskDeps.map((dep) => {
           const prereq = allTasks.find((item) => item.id === dep.dependsOnTaskId);

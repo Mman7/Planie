@@ -88,13 +88,13 @@ export function CalendarSettingsSection({ registerRef }: SectionProps) {
           aria-label="Show completed tasks"
         />
       </SettingRow>
-      <SettingRow label="Show weekends">
+      <SettingRow label="Shade weekends">
         <Switch
           checked={cal.showWeekends}
           onCheckedChange={(v) => {
             updateDraft("calendar", { showWeekends: v });
           }}
-          aria-label="Show weekends"
+          aria-label="Shade weekends"
         />
       </SettingRow>
       <SettingRow label="Show milestones">

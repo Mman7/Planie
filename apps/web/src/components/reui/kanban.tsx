@@ -50,6 +50,7 @@ import {
   useSortable,
   verticalListSortingStrategy,
   type AnimateLayoutChanges,
+  type SortingStrategy,
 } from "@dnd-kit/sortable"
 import { CSS } from "@dnd-kit/utilities"
 import { createPortal } from "react-dom"
@@ -68,6 +69,7 @@ interface KanbanContextProps<T> {
   modifiers?: Modifiers
 }
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
 const KanbanContext = createContext<KanbanContextProps<any>>({
   columns: {},
   setColumns: () => {},
@@ -176,6 +178,7 @@ export interface KanbanRootProps<T> extends Omit<
     meta: KanbanCommitMeta<T>
   ) => void
   restoreOnCancel?: boolean
+  fixedColumnIds?: readonly string[]
   onDragStart?: (event: DragStartEvent) => void
   onDragEnd?: (event: DragEndEvent) => void
   onDragCancel?: (event: DragCancelEvent) => void
@@ -193,6 +196,7 @@ function Kanban<T>({
   onMove,
   onValueCommit,
   restoreOnCancel = false,
+  fixedColumnIds,
   onDragStart,
   onDragEnd,
   onDragCancel,
@@ -271,7 +275,8 @@ function Kanban<T>({
         return closestCenter({
           ...args,
           droppableContainers: args.droppableContainers.filter((container) =>
-            isColumn(container.id)
+            isColumn(container.id) &&
+            !fixedColumnIds?.includes(String(container.id))
           ),
         })
       }
@@ -301,7 +306,7 @@ function Kanban<T>({
         ? [{ id: lastOverIdRef.current }]
         : rectIntersection(args)
     },
-    [columns, getItemValue, isColumn]
+    [columns, fixedColumnIds, getItemValue, isColumn]
   )
 
   const commitChange = useCallback(
@@ -658,9 +663,11 @@ function Kanban<T>({
   )
 }
 
-export type KanbanBoardProps = useRender.ComponentProps<"div">
+export type KanbanBoardProps = useRender.ComponentProps<"div"> & {
+  sortingStrategy?: SortingStrategy
+}
 
-function KanbanBoard({ className, render, ...props }: KanbanBoardProps) {
+function KanbanBoard({ className, render, sortingStrategy = rectSortingStrategy, ...props }: KanbanBoardProps) {
   const { columnIds } = useContext(KanbanContext)
 
   const defaultProps = {
@@ -670,7 +677,7 @@ function KanbanBoard({ className, render, ...props }: KanbanBoardProps) {
   }
 
   return (
-    <SortableContext items={columnIds} strategy={rectSortingStrategy}>
+    <SortableContext items={columnIds} strategy={sortingStrategy}>
       {useRender({
         defaultTagName: "div",
         render,
@@ -713,7 +720,7 @@ function KanbanColumn({
 
   const style = {
     transition,
-    transform: CSS.Transform.toString(transform),
+    transform: CSS.Translate.toString(transform),
   } as CSSProperties
 
   const defaultProps = isOverlay
@@ -950,6 +957,7 @@ export interface KanbanOverlayProps extends Omit<
   React.ComponentProps<typeof DragOverlay>,
   "children"
 > {
+  only?: "column" | "item"
   children?:
     | ReactNode
     | ((params: {
@@ -958,7 +966,7 @@ export interface KanbanOverlayProps extends Omit<
       }) => ReactNode)
 }
 
-function KanbanOverlay({ children, className, ...props }: KanbanOverlayProps) {
+function KanbanOverlay({ children, className, only, ...props }: KanbanOverlayProps) {
   const { activeId, isColumn, modifiers } = useContext(KanbanContext)
   const mounted = useSyncExternalStore(
     subscribeToNothing,
@@ -975,7 +983,7 @@ function KanbanOverlay({ children, className, ...props }: KanbanOverlayProps) {
         : children
       : null
 
-  if (!mounted) return null
+  if (!mounted || (only && only !== variant)) return null
 
   return createPortal(
     <DragOverlay

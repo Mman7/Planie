@@ -36,6 +36,9 @@ export function useSendTurn(keys: ChatQueryKeys) {
       }
       throw failure;
     } finally {
+      // A new conversation can start fetching history before this turn is saved.
+      // Cancel that request so invalidation fetches the saved messages.
+      await client.cancelQueries({ queryKey: keys.history(id) });
       await Promise.all([
         client.invalidateQueries({ queryKey: keys.history(id) }),
         client.invalidateQueries({ queryKey: keys.conversations }),
