@@ -5,7 +5,7 @@ import Link from "next/link";
 import { Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { usePlannerLayout } from "@/components/planner/planner-layout";
+import { usePlannerLayout } from "@/hooks/planner/usePlannerLayout";
 import { ProjectList } from "@/components/planner/projects/ProjectList";
 import { PageHeader } from "@/components/planner/view-common";
 import { useSettingsStore } from "@/lib/settings";

@@ -33,12 +33,27 @@ describe("createStructuredGeminiProvider", () => {
     const [url, request] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(url).not.toContain("private-key");
     expect(new Headers(request.headers).get("x-goog-api-key")).toBe("private-key");
+    expect(request.redirect).toBe("manual");
     expect(JSON.parse(request.body as string)).toMatchObject({
       generationConfig: {
         responseMimeType: "application/json",
         responseSchema: { type: "OBJECT" },
       },
     });
+  });
+
+  it("rejects a provider redirect without sending another request", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(Response.redirect("https://example.test/", 307));
+    vi.stubGlobal("fetch", fetchMock);
+    const provider = createStructuredGeminiProvider({ apiKey: "private-key" });
+    await expect(
+      provider.generateStructuredOutput({
+        prompt: "Return JSON",
+        schema: {},
+        parse: (value) => value,
+      }),
+    ).rejects.toMatchObject({ code: "UNAVAILABLE" });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it.each([

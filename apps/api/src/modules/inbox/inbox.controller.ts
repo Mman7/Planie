@@ -1,3 +1,4 @@
+import { readJson } from "../../lib/request";
 import { createDatabase } from "@repo/database";
 import type { Context } from "hono";
 import type { AppEnv } from "../../config/env";
@@ -25,6 +26,6 @@ export async function markRead(c: Context<AppEnv>) {
 
 export async function refreshInbox(c: Context<AppEnv>) {
   const inbox = await service(c);
-  const options = reminderSchema.parse(await c.req.json());
+  const options = reminderSchema.parse(await readJson(c));
   return c.json(successResponse(await inbox.refresh(options)));
 }

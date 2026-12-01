@@ -1,3 +1,4 @@
+import { readJson } from "../../lib/request";
 import { createDatabase } from "@repo/database";
 import type { Context } from "hono";
 import type { AppEnv } from "../../config/env";
@@ -17,13 +18,13 @@ export async function listTemplates(c: Context<AppEnv>) {
 
 export async function saveTemplate(c: Context<AppEnv>) {
   const templates = await service(c);
-  const { projectId, name } = saveTemplateSchema.parse(await c.req.json());
+  const { projectId, name } = saveTemplateSchema.parse(await readJson(c));
   return c.json(successResponse(await templates.save(projectId, name)), 201);
 }
 
 export async function useTemplate(c: Context<AppEnv>) {
   const templates = await service(c);
-  const { name } = useTemplateSchema.parse(await c.req.json());
+  const { name } = useTemplateSchema.parse(await readJson(c));
   return c.json(successResponse(await templates.use(c.req.param("id") ?? "", name)), 201);
 }
 

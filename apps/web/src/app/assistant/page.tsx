@@ -1,5 +1,10 @@
+import { Suspense } from "react";
 import { AssistantView } from "@/components/planner/assistant/AssistantView";
 
 export default function AssistantPage() {
-  return <AssistantView />;
+  return (
+    <Suspense fallback={<p role="status">Loading Assistant…</p>}>
+      <AssistantView />
+    </Suspense>
+  );
 }

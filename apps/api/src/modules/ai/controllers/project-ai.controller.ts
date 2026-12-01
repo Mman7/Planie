@@ -1,3 +1,4 @@
+import { readJson } from "../../../lib/request";
 import type { Context } from "hono";
 import { createDatabase } from "@repo/database";
 import type { AppEnv } from "../../../config/env";
@@ -7,11 +8,17 @@ import { requireUserId } from "../../auth/auth.session";
 import { confirmRequestSchema, transformRequestSchema } from "../schemas/project-ai.schema";
 import { createProjectAiService } from "../services/project-ai.service";
 import { createStructuredGeminiProvider } from "../providers/gemini/gemini.provider";
+import { requireInferenceBudget } from "../ai-inference-limit";
+import { observeInference } from "../ai-usage";
 
-function service(c: Context<AppEnv>) {
+function service(c: Context<AppEnv>, userId?: string) {
   return createProjectAiService(
     createDatabase(c.env.DB),
-    createStructuredGeminiProvider({ apiKey: c.env.GEMINI_API_KEY, model: c.env.GEMINI_MODEL }),
+    createStructuredGeminiProvider({
+      apiKey: c.env.GEMINI_API_KEY,
+      model: c.env.GEMINI_MODEL,
+      onAttempt: userId ? observeInference(userId, "transform") : undefined,
+    }),
   );
 }
 function projectId(c: Context<AppEnv>) {
@@ -22,10 +29,11 @@ function projectId(c: Context<AppEnv>) {
 
 export async function generateProjectTransformation(c: Context<AppEnv>) {
   const ownerId = await requireUserId(c);
-  const input = transformRequestSchema.parse(await c.req.json());
+  const input = transformRequestSchema.parse(await readJson(c));
+  await requireInferenceBudget(c, ownerId);
   return c.json(
     successResponse(
-      await service(c).generate(
+      await service(c, ownerId).generate(
         ownerId,
         projectId(c),
         input.instruction,
@@ -37,12 +45,12 @@ export async function generateProjectTransformation(c: Context<AppEnv>) {
 
 export async function confirmProjectTransformation(c: Context<AppEnv>) {
   const ownerId = await requireUserId(c);
-  const input = confirmRequestSchema.parse(await c.req.json());
+  const input = confirmRequestSchema.parse(await readJson(c));
   return c.json(successResponse(await service(c).confirm(ownerId, projectId(c), input.proposalId)));
 }
 
 export async function rejectProjectTransformation(c: Context<AppEnv>) {
   const ownerId = await requireUserId(c);
-  const input = confirmRequestSchema.parse(await c.req.json());
+  const input = confirmRequestSchema.parse(await readJson(c));
   return c.json(successResponse(await service(c).reject(ownerId, projectId(c), input.proposalId)));
 }

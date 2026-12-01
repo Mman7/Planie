@@ -40,6 +40,9 @@ async function respond(route: Route, data: unknown, status = 200) {
   if (status === 204) {
     return route.fulfill({ status, headers });
   }
+  if (status >= 400) {
+    return route.fulfill({ status, headers, json: { success: false, error: { message: data } } });
+  }
   return route.fulfill({ status, headers, json: { success: true, data } });
 }
 
@@ -50,6 +53,7 @@ function projectRoutes(path: string) {
   if (path === "/api/projects") {
     return { items: [PROJECT] };
   }
+  if (path.endsWith("/plan")) return { phases: [], tasks: [], dependencies: [] };
   return [];
 }
 
@@ -143,6 +147,9 @@ async function mockMessages(route: Route, messages: ChatMessage[]) {
       messageType: "TEXT",
       content: input.content,
       metadata: null,
+      toolCalls: [
+        { id: 1, name: "get_project_tasks", arguments: '{"offset":0}', result: { total: 3 } },
+      ],
     },
     PROPOSAL,
   );
@@ -159,6 +166,15 @@ async function mockMessages(route: Route, messages: ChatMessage[]) {
       JSON.stringify(PROPOSAL) +
       "\n\n",
   });
+}
+
+function mockConversationRead(route: Route, path: string, conversation?: Conversation) {
+  if (path === PATH) {
+    return respond(route, { items: [conversation].filter(Boolean), nextCursor: null });
+  }
+  return conversation
+    ? respond(route, conversation)
+    : respond(route, "Conversation not found.", 404);
 }
 
 async function mockAssistant(page: Page) {
@@ -205,7 +221,7 @@ async function mockAssistant(page: Page) {
       await respond(route, null, 204);
       return;
     }
-    await respond(route, conversation ? [conversation] : []);
+    await mockConversationRead(route, path, conversation);
   });
 }
 
@@ -235,14 +251,78 @@ test("reviews, confirms, and reopens an Assistant conversation", async ({ page, 
   await page.getByRole("button", { name: "Rename conversation" }).click();
   await page.getByRole("textbox", { name: "Conversation title" }).fill("Release follow-up");
   await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(
+    page.locator("header").getByText("Release follow-up", { exact: true }),
+  ).toBeVisible();
+  await expect(page).toHaveURL(/\?conversation=chat-1$/);
   await page.reload();
-  if (isMobile) await page.getByRole("button", { name: "Conversation history" }).click();
-  await page.getByRole("button", { name: "Release follow-up" }).click();
   await expect(page.getByText("Changes applied", { exact: true })).toBeVisible();
+  await expect(page.getByRole("combobox", { name: "Project context" })).toHaveValue(PROJECT.id);
+  const toolResult = page.locator("details").filter({ has: page.getByText('{"offset":0}') });
+  await toolResult.locator("summary").click();
+  await expect(toolResult.getByText('"total": 3', { exact: false })).toBeVisible();
   page.once("dialog", (dialog) => {
     void dialog.accept();
   });
   await page.getByRole("button", { name: "Delete conversation" }).click();
+  await expect(page).toHaveURL(/\/assistant$/);
   if (isMobile) await page.getByRole("button", { name: "Conversation history" }).click();
   await expect(page.getByText("No conversations yet.")).toBeVisible();
+});
+
+test("paginates server search and opens a bookmarked conversation outside the current page", async ({
+  page,
+  isMobile,
+}) => {
+  const first = {
+    id: "chat-first",
+    title: "Weekly planning",
+    projectId: null,
+    updatedAt: PROJECT.updatedAt,
+  };
+  const next = { ...first, id: "chat-next", title: "Release plan", matchedInMessage: true };
+  const seen: { q: string | null; before: string | null }[] = [];
+  await page.route("http://localhost:8787/api/**", async (route) => {
+    const { pathname, searchParams } = new URL(route.request().url());
+    if (route.request().method() === "OPTIONS") return respond(route, null, 204);
+    if (pathname === PATH) {
+      const q = searchParams.get("q");
+      const before = searchParams.get("before");
+      seen.push({ q, before });
+      return respond(
+        route,
+        before
+          ? { items: [next], nextCursor: null }
+          : { items: [first], nextCursor: "1:chat-first" },
+      );
+    }
+    if (pathname === `${PATH}/${next.id}`) return respond(route, next);
+    if (pathname.endsWith("/messages")) return respond(route, []);
+    return respond(route, projectRoutes(pathname));
+  });
+  await page.goto(`/assistant?conversation=${next.id}`);
+  await expect(page.locator("header").getByText(next.title, { exact: true })).toBeVisible();
+  if (isMobile) await page.getByRole("button", { name: "Conversation history" }).click();
+  const search = page.getByRole("textbox", { name: "Search conversations" });
+  await search.fill("launch");
+  await expect.poll(() => seen.some(({ q }) => q === "launch")).toBe(true);
+  await page.getByRole("button", { name: "Load more conversations" }).click();
+  await expect(
+    page.getByRole("button", { name: "Release plan Match in messages" }),
+  ).toHaveAttribute("aria-current", "true");
+  expect(seen).toContainEqual({ q: "launch", before: "1:chat-first" });
+  await page.getByRole("button", { name: "New conversation" }).click();
+  await expect(page).toHaveURL(/\/assistant$/);
+  await page.goBack();
+  await expect(page.locator("header").getByText(next.title, { exact: true })).toBeVisible();
+});
+
+test("disables sending from a missing bookmarked conversation", async ({ page }) => {
+  await mockAssistant(page);
+  await page.goto("/assistant?conversation=missing");
+  await expect(
+    page.getByRole("alert").filter({ hasText: "Conversation not found." }),
+  ).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Message Planie" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Reload conversation" })).toBeVisible();
 });

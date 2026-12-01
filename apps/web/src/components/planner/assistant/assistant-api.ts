@@ -7,6 +7,19 @@ export interface Conversation {
   projectId: string | null;
   title: string;
   updatedAt: string;
+  matchedInMessage?: boolean;
+}
+
+interface ConversationPage {
+  items: Conversation[];
+  nextCursor: string | null;
+}
+
+export interface ToolCall {
+  id: number;
+  name: string;
+  arguments: string;
+  result: unknown;
 }
 
 export interface ChatMessage {
@@ -16,6 +29,7 @@ export interface ChatMessage {
   messageType: "TEXT" | "ACTION_PROPOSAL" | "TOOL_RESULT" | "ERROR";
   content: string;
   metadata: unknown;
+  toolCalls?: ToolCall[];
 }
 
 export interface ChatInput {
@@ -34,7 +48,14 @@ function conversationPath(id: string) {
 }
 
 export const assistantApi = {
-  list: () => request<Conversation[]>(CONVERSATIONS),
+  list: (query: string, before: string | null, signal?: AbortSignal) => {
+    const params = new URLSearchParams();
+    if (query) params.set("q", query);
+    if (before) params.set("before", before);
+    const search = params.size ? `?${params}` : "";
+    return request<ConversationPage>(CONVERSATIONS + search, { signal });
+  },
+  get: (id: string) => request<Conversation>(conversationPath(id)),
   create: (input: ConversationInput) =>
     request<Conversation>(CONVERSATIONS, {
       method: "POST",

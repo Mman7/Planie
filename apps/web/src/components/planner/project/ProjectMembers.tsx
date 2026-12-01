@@ -12,7 +12,7 @@ import {
 } from "@/lib/collaboration";
 import type { Project } from "@/lib/planner-types";
 import { ConfirmDialog } from "./phase-group";
-import { useProjectMembers } from "./useProjectMembers";
+import { useProjectMembers } from "@/hooks/project/useProjectMembers";
 
 function RolePicker({
   role,

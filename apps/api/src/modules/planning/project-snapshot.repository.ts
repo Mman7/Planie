@@ -10,6 +10,7 @@ import {
 import { TaskStatus } from "@repo/shared";
 import type { ProjectReplacement } from "./project-planning.types";
 import { canAccessProject, projectRole } from "../projects/project-access.repository";
+import { completedAtForStatus } from "./task-completion.repository";
 
 export type ProjectSnapshot = NonNullable<Awaited<ReturnType<typeof loadProjectSnapshot>>>;
 
@@ -126,6 +127,7 @@ function taskStatements({
             title: task.title,
             description: task.description,
             status: task.status,
+            completedAt: completedAtForStatus(task.status, now),
             priority: task.priority,
             estimatedMinutes: task.estimatedMinutes,
             startDate: task.startDate,

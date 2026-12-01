@@ -3,7 +3,7 @@
 import { useParams } from "next/navigation";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
-import { usePlannerLayout } from "@/components/planner/planner-layout";
+import { usePlannerLayout } from "@/hooks/planner/usePlannerLayout";
 import { acceptInvitation } from "@/lib/collaboration";
 
 export default function InvitePage() {

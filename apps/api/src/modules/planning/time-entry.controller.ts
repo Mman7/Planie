@@ -1,3 +1,4 @@
+import { readJson } from "../../lib/request";
 import { createDatabase } from "@repo/database";
 import type { Context } from "hono";
 import type { AppEnv } from "../../config/env";
@@ -21,7 +22,7 @@ export async function listTimeEntries(c: Context<AppEnv>) {
 export async function createTimeEntry(c: Context<AppEnv>) {
   const entries = await service(c);
   return c.json(
-    successResponse(await entries.create(timeEntrySchema.parse(await c.req.json()))),
+    successResponse(await entries.create(timeEntrySchema.parse(await readJson(c)))),
     201,
   );
 }

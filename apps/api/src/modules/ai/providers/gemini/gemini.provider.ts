@@ -1,7 +1,10 @@
 import { readEventStream } from "@repo/shared";
 import {
   AIProviderError,
+  AI_REQUEST_TIMEOUT_MS,
+  type AIProviderAttempt,
   type AIProvider,
+  type AIUsage,
   type StructuredGenerationInput,
   type GeminiGenerateContent,
   type GeminiProvider,
@@ -12,10 +15,12 @@ import {
 export const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
 const STRUCTURED_FALLBACK_MODELS = ["gemini-3.1-flash-lite"] as const;
 export const BACKUP_GEMINI_MODELS = [DEFAULT_GEMINI_MODEL, ...STRUCTURED_FALLBACK_MODELS] as const;
-const REQUEST_TIMEOUT_MS = 600_000;
+const DEFAULT_TEXT_OUTPUT_TOKENS = 2048;
 const MAX_TRANSIENT_RETRIES = 1;
 const GEMINI_API_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/models";
 const TIMEOUT_MESSAGE = "The AI provider request timed out";
+// Manual mode works on older Workers compatibility dates. Non-2xx responses, including redirects, are rejected below.
+const GEMINI_REDIRECT_MODE = "manual";
 
 export type GeminiProviderErrorCode =
   | "CONFIGURATION"
@@ -41,6 +46,7 @@ interface GeminiProviderOptions {
   apiKey?: string;
   model?: string;
   generateContent?: GeminiGenerateContent;
+  onAttempt?: (attempt: AIProviderAttempt) => void;
 }
 
 interface GeminiHttpError extends Error {
@@ -52,6 +58,33 @@ function createGeminiHttpError(status: number): GeminiHttpError {
   error.name = "GeminiHttpError";
   error.status = status;
   return error;
+}
+
+async function measureAttempt<T>(
+  model: string,
+  observe: GeminiProviderOptions["onAttempt"],
+  run: (report: (usage: AIUsage) => void) => Promise<T>,
+) {
+  const started = Date.now();
+  let usage: AIUsage | undefined;
+  let errorCategory: string | undefined;
+  try {
+    return await run((reported) => {
+      usage = reported;
+    });
+  } catch (error) {
+    errorCategory = mapStructuredRequestError(error).code;
+    throw error;
+  } finally {
+    observe?.({
+      model,
+      timestamp: new Date(started).toISOString(),
+      durationMs: Date.now() - started,
+      status: errorCategory ? "error" : "success",
+      errorCategory,
+      usage,
+    });
+  }
 }
 
 function statusOf(error: unknown): number | undefined {
@@ -153,38 +186,42 @@ function requestBody(request: Parameters<GeminiGenerateContent>[0]) {
 }
 
 async function fetchGeminiContent(
-  apiKey: string,
+  apiKey: string | undefined,
   request: Parameters<GeminiGenerateContent>[0],
+  signal: AbortSignal,
+  onUsage: (usage: AIUsage) => void,
 ): Promise<Awaited<ReturnType<GeminiGenerateContent>>> {
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => {
-    controller.abort();
-  }, REQUEST_TIMEOUT_MS);
-
+  if (!apiKey) {
+    throw new GeminiProviderError("CONFIGURATION", "Gemini API key is not configured");
+  }
   try {
     const response = await fetch(
-      `${GEMINI_API_BASE_URL}/${encodeURIComponent(request.model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
+      `${GEMINI_API_BASE_URL}/${encodeURIComponent(request.model)}:generateContent`,
       {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: { "content-type": "application/json", "x-goog-api-key": apiKey },
         body: JSON.stringify(requestBody(request)),
-        signal: controller.signal,
+        redirect: GEMINI_REDIRECT_MODE,
+        signal,
       },
     );
     if (!response.ok) throw createGeminiHttpError(response.status);
-    return { text: textFromGeminiResponse(JSON.parse(await response.text()) as unknown) };
+    const payload: unknown = await response.json();
+    reportUsage(payload, onUsage);
+    const text = textFromGeminiResponse(payload);
+    if (!text?.trim())
+      throw new GeminiProviderError("EMPTY_RESPONSE", "The AI provider returned no text");
+    return { text };
   } catch (error: unknown) {
     console.error("[gemini] request failed", {
       model: request.model,
       name: error instanceof Error ? error.name : "unknown",
       status: statusOf(error),
     });
-    if (error instanceof DOMException && error.name === "AbortError") {
+    if (signal.aborted) {
       throw new GeminiProviderError("TIMEOUT", TIMEOUT_MESSAGE);
     }
     throw error;
-  } finally {
-    clearTimeout(timeoutId);
   }
 }
 
@@ -192,24 +229,21 @@ export function createGeminiProvider(options: GeminiProviderOptions): GeminiProv
   const configuredModel = options.model?.trim();
   const model =
     configuredModel && configuredModel.length > 0 ? configuredModel : DEFAULT_GEMINI_MODEL;
-  const generateContent =
-    options.generateContent ??
-    (async (request: Parameters<GeminiGenerateContent>[0]) => {
-      if (!options.apiKey) {
-        throw new GeminiProviderError("CONFIGURATION", "Gemini API key is not configured");
-      }
-      return fetchGeminiContent(options.apiKey, request);
-    });
   const models = [...new Set([model, ...BACKUP_GEMINI_MODELS])];
 
   return {
     async generateText(input: TextGenerationInput): Promise<TextGenerationResult> {
-      if (!options.apiKey && !options.generateContent) {
-        throw new GeminiProviderError("CONFIGURATION", "Gemini API key is not configured");
-      }
-
+      const { apiKey, generateContent: injectedGenerateContent } = options;
+      const signal = AbortSignal.timeout(AI_REQUEST_TIMEOUT_MS);
+      const generateContent: GeminiGenerateContent =
+        injectedGenerateContent ??
+        ((request) =>
+          measureAttempt(request.model, options.onAttempt, (report) =>
+            fetchGeminiContent(apiKey, request, signal, report),
+          ));
       let lastError: unknown;
       for (const candidateModel of models) {
+        if (signal.aborted) throw new GeminiProviderError("TIMEOUT", TIMEOUT_MESSAGE);
         try {
           const response = await generateWithRetry(generateContent, {
             model: candidateModel,
@@ -217,7 +251,7 @@ export function createGeminiProvider(options: GeminiProviderOptions): GeminiProv
             config: {
               systemInstruction: input.systemInstruction,
               temperature: input.temperature,
-              maxOutputTokens: input.maxOutputTokens,
+              maxOutputTokens: input.maxOutputTokens ?? DEFAULT_TEXT_OUTPUT_TOKENS,
             },
           });
           const text = response.text?.trim();
@@ -247,10 +281,14 @@ async function requestStructuredOutput<T>(
   const controller = new AbortController();
   const timeoutId = setTimeout(() => {
     controller.abort();
-  }, input.timeoutMs ?? REQUEST_TIMEOUT_MS);
+  }, input.timeoutMs ?? AI_REQUEST_TIMEOUT_MS);
   try {
-    const text = await fetchStructuredTextWithFallback(apiKey, models, input, controller.signal);
-    return parseStructuredOutput(input, text);
+    return await fetchStructuredOutputWithFallback(
+      { apiKey, onAttempt: options.onAttempt },
+      models,
+      input,
+      controller.signal,
+    );
   } catch (error: unknown) {
     throw mapStructuredRequestError(error);
   } finally {
@@ -258,33 +296,41 @@ async function requestStructuredOutput<T>(
   }
 }
 
-async function fetchStructuredTextWithFallback<T>(
-  apiKey: string,
+async function fetchStructuredOutputWithFallback<T>(
+  { apiKey, onAttempt }: { apiKey: string; onAttempt: GeminiProviderOptions["onAttempt"] },
   models: string[],
   input: StructuredGenerationInput<T>,
   signal: AbortSignal,
-): Promise<string> {
+): Promise<T> {
   let lastError: unknown;
   for (const model of models) {
     try {
-      const response = await fetch(structuredUrl(model, input.stream), {
-        method: "POST",
-        headers: { "content-type": "application/json", "x-goog-api-key": apiKey },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: input.prompt }] }],
-          generationConfig: {
-            responseMimeType: "application/json",
-            responseSchema: input.schema,
-            temperature: 0.2,
-            maxOutputTokens: input.maxOutputTokens,
-          },
-        }),
-        signal,
+      return await measureAttempt(model, onAttempt, async (report) => {
+        const response = await fetch(structuredUrl(model, input.stream), {
+          method: "POST",
+          headers: { "content-type": "application/json", "x-goog-api-key": apiKey },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: input.prompt }] }],
+            generationConfig: {
+              responseMimeType: "application/json",
+              responseSchema: input.schema,
+              temperature: 0.2,
+              maxOutputTokens: input.maxOutputTokens,
+            },
+          }),
+          redirect: GEMINI_REDIRECT_MODE,
+          signal,
+        });
+        if (!response.ok) throw createGeminiHttpError(response.status);
+        const text = (
+          await readStructuredText(response, (usage) => {
+            report(usage);
+            input.onUsage?.(usage);
+          })
+        )?.trim();
+        if (!text) throw new AIProviderError("INVALID_OUTPUT");
+        return parseStructuredOutput(input, text);
       });
-      if (!response.ok) throw createGeminiHttpError(response.status);
-      const text = (await readStructuredText(response, input.onUsage))?.trim();
-      if (!text) throw new AIProviderError("INVALID_OUTPUT");
-      return text;
     } catch (error: unknown) {
       lastError = error;
       if (!shouldRetryStructuredWithAnotherModel(error) || model === models.at(-1)) throw error;

@@ -9,6 +9,22 @@ export const createConversationSchema = z.strictObject({
   projectId: projectId.default(null),
 });
 
+export const conversationListSchema = z.object({
+  q: z.string().trim().max(160).default(""),
+  limit: z.coerce.number().int().min(1).max(50).default(20),
+  before: z
+    .string()
+    .regex(/^\d{1,15}:[a-zA-Z0-9_-]{1,128}$/)
+    .transform((value) => {
+      const separator = value.indexOf(":");
+      return {
+        updatedAt: new Date(Number(value.slice(0, separator))),
+        id: value.slice(separator + 1),
+      };
+    })
+    .optional(),
+});
+
 export const updateConversationSchema = z
   .strictObject({
     title: title.optional(),
@@ -24,6 +40,7 @@ export const sendMessageSchema = z.strictObject({
 });
 
 export type CreateConversationInput = z.infer<typeof createConversationSchema>;
+export type ConversationListInput = z.infer<typeof conversationListSchema>;
 export type UpdateConversationInput = z.infer<typeof updateConversationSchema>;
 export type SendMessageInput = z.infer<typeof sendMessageSchema>;
 export const turnOptionsSchema = sendMessageSchema.pick({ workingTime: true, timezone: true });

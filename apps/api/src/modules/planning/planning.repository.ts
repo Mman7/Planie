@@ -2,6 +2,8 @@ import { and, asc, eq, getTableColumns, ne, sql } from "drizzle-orm";
 import { ProjectStatus, TaskStatus } from "@repo/shared";
 import { phases, projects, taskDependencies, tasks, user, type Database } from "@repo/database";
 import { canAccessProject, projectRole } from "../projects/project-access.repository";
+import { completedAtForStatus } from "./task-completion.repository";
+import { ConflictError } from "../../lib/errors";
 import { guardedWrites, type PlanningWriteScope } from "./planning-write.repository";
 import type {
   CreatePhaseInput,
@@ -74,11 +76,12 @@ export function createPlanningRepository(database: Database, actorId: string) {
     ...createPhaseRepository(database, actorId),
     ...createTaskRepository(database, actorId),
     ...createDependencyRepository(database, actorId),
+    plan: (projectId: string) => projectPlan(database, actorId, projectId),
   };
 }
 
-async function projectAccess(database: Database, ownerId: string, projectId: string) {
-  const [project] = await database
+function projectAccessQuery(database: Database, ownerId: string, projectId: string) {
+  return database
     .select({
       writable: sql<boolean>`${ne(projects.status, ProjectStatus.Archived)}`.mapWith(Boolean),
       role: projectRole(database, ownerId),
@@ -86,16 +89,35 @@ async function projectAccess(database: Database, ownerId: string, projectId: str
     .from(projects)
     .where(and(eq(projects.id, projectId), canAccessProject(database, ownerId)))
     .limit(1);
+}
+
+async function projectAccess(database: Database, ownerId: string, projectId: string) {
+  const [project] = await projectAccessQuery(database, ownerId, projectId);
   return project;
 }
 
-async function listPhases(database: Database, projectId: string) {
-  const rows = await database
+function phaseRows(database: Database, projectId: string) {
+  return database
     .select()
     .from(phases)
     .where(eq(phases.projectId, projectId))
     .orderBy(asc(phases.position), asc(phases.createdAt));
+}
+
+async function listPhases(database: Database, projectId: string) {
+  const rows = await phaseRows(database, projectId);
   return rows.map(mapPhaseRecord);
+}
+
+async function projectPlan(database: Database, actorId: string, projectId: string) {
+  const [[access], phaseList, taskList, links] = await database.batch([
+    projectAccessQuery(database, actorId, projectId),
+    phaseRows(database, projectId),
+    listTasks(database, projectId),
+    dependencies(database, projectId),
+  ]);
+  if (!access) return undefined;
+  return { phases: phaseList.map(mapPhaseRecord), tasks: taskList, dependencies: links };
 }
 
 async function createPhase(database: Database, scope: PlanningWriteScope, input: CreatePhaseInput) {
@@ -177,7 +199,7 @@ async function deletePhase(database: Database, scope: PlanningWriteScope, phaseI
   return row;
 }
 
-async function listTasks(database: Database, projectId: string) {
+function listTasks(database: Database, projectId: string) {
   return database
     .select({ ...getTableColumns(tasks), assigneeName: user.name })
     .from(tasks)
@@ -221,28 +243,19 @@ async function updateTask(
   input: UpdateTaskInput,
 ) {
   const { projectId } = scope;
-  const completedAtPatch = getCompletedAtPatch(input.status);
+  const now = new Date();
   const statement = database
     .update(tasks)
     .set({
       ...input,
-      ...completedAtPatch,
-      updatedAt: new Date(),
+      completedAt: input.status === undefined ? undefined : completedAtForStatus(input.status, now),
+      updatedAt: now,
     })
     .where(and(eq(tasks.id, taskId), eq(tasks.projectId, projectId)))
     .returning();
   const [rows] = await guardedWrites(database, scope, [statement]);
   const row = rows?.[0];
   return row ? getTask(database, projectId, row.id) : undefined;
-}
-
-function getCompletedAtPatch(status: TaskStatus | undefined) {
-  if (status === undefined) {
-    return {};
-  }
-  return {
-    completedAt: status === TaskStatus.Completed ? new Date() : null,
-  };
 }
 
 async function deleteTask(database: Database, scope: PlanningWriteScope, taskId: string) {
@@ -265,7 +278,7 @@ async function taskInProject(database: Database, projectId: string, taskId: stri
   return Boolean(task);
 }
 
-async function dependencies(database: Database, projectId: string) {
+function dependencies(database: Database, projectId: string) {
   return database
     .select({
       id: taskDependencies.id,
@@ -302,9 +315,27 @@ async function addDependency(
     .insert(taskDependencies)
     .values({ id: crypto.randomUUID(), taskId, dependsOnTaskId, createdAt: new Date() })
     .returning();
-  const [rows] = await guardedWrites(database, scope, [statement]);
+  const [rows] = await guardedWrites(database, scope, [statement]).catch(dependencyWriteError);
   const row = rows?.[0];
   return row;
+}
+
+function dependencyWriteError(error: unknown): never {
+  const cause = error instanceof Error ? String(error.cause) : "";
+  if (cause.includes("task_dependency_cycle")) {
+    throw new ConflictError("CIRCULAR_DEPENDENCY", "Dependency would create a cycle");
+  }
+  if (cause.includes("task_dependency_scope")) {
+    throw new ConflictError("INVALID_DEPENDENCY", "Both tasks must still belong to this project");
+  }
+  if (
+    cause.includes(
+      "UNIQUE constraint failed: task_dependencies.task_id, task_dependencies.depends_on_task_id",
+    )
+  ) {
+    throw new ConflictError("DUPLICATE_DEPENDENCY", "Dependency already exists");
+  }
+  throw error;
 }
 
 async function removeDependency(

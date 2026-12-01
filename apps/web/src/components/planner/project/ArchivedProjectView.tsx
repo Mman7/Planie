@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
+import type { CurrentUser } from "@/lib/auth";
 import { getAllProjectTasks, type Project, type Task } from "@/lib/planner-types";
 import { PageHeader } from "../view-common";
 import { ArchiveProjectAction } from "./ArchiveProjectAction";
@@ -9,6 +10,7 @@ import { ProjectMembers } from "./ProjectMembers";
 import { TaskComments } from "./TaskComments";
 import { TaskLabels } from "./TaskLabels";
 import { TaskTimeEntries } from "./TaskTimeEntries";
+import { DEFAULT_BOARD_FILTERS, ProjectKanban } from "./project-kanban";
 
 function ReadOnlyTask({ projectId, task }: { projectId: string; task: Task }) {
   const [open, setOpen] = useState(false);
@@ -38,11 +40,16 @@ function ReadOnlyTask({ projectId, task }: { projectId: string; task: Task }) {
 export function ArchivedProjectView({
   project,
   onRefresh,
+  boardTaskId,
+  currentUser,
 }: {
   project: Project;
   onRefresh: () => Promise<void>;
+  boardTaskId: string | null;
+  currentUser: CurrentUser | null;
 }) {
-  const [timeline, setTimeline] = useState(false);
+  const [view, setView] = useState<"tasks" | "timeline" | "board">(boardTaskId ? "board" : "tasks");
+  const [filters, setFilters] = useState(DEFAULT_BOARD_FILTERS);
   return (
     <div className="space-y-4">
       <PageHeader
@@ -59,14 +66,26 @@ export function ArchivedProjectView({
         size="sm"
         variant="outline"
         onClick={() => {
-          setTimeline((value) => !value);
+          setView(view === "tasks" ? "timeline" : "tasks");
         }}
       >
-        {timeline ? "Show tasks" : "Show timeline"}
+        {view === "tasks" ? "Show timeline" : "Show tasks"}
       </Button>
-      {timeline ? (
-        <Timeline project={project} />
-      ) : (
+      {view === "timeline" && <Timeline project={project} />}
+      {view === "board" && (
+        <ProjectKanban
+          project={project}
+          tasks={getAllProjectTasks(project)}
+          currentUser={currentUser}
+          filters={filters}
+          highlightedTaskId={boardTaskId}
+          highlightRequest={1}
+          onTodoOrderChange={(todoOrder) => {
+            setFilters((current) => ({ ...current, todoOrder }));
+          }}
+        />
+      )}
+      {view === "tasks" && (
         <section className="rounded-lg border bg-white p-4">
           <h2 className="text-sm font-semibold">Tasks</h2>
           <ul className="divide-y">

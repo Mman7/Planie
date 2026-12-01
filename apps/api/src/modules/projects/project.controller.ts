@@ -1,3 +1,4 @@
+import { readJson } from "../../lib/request";
 import type { Context } from "hono";
 import type { AppEnv } from "../../config/env";
 import { NotFoundError } from "../../lib/errors";
@@ -29,7 +30,7 @@ export async function listProjects(c: Context<AppEnv>) {
 
 export async function createProject(c: Context<AppEnv>) {
   const userId = await requireUserId(c);
-  const input = createProjectSchema.parse(await c.req.json());
+  const input = createProjectSchema.parse(await readJson(c));
   return c.json(successResponse(await serviceFor(c).create(userId, input), "Project created"), 201);
 }
 
@@ -41,7 +42,7 @@ export async function getProject(c: Context<AppEnv>) {
 
 export async function updateProject(c: Context<AppEnv>) {
   const userId = await requireUserId(c);
-  const input = updateProjectSchema.parse(await c.req.json());
+  const input = updateProjectSchema.parse(await readJson(c));
   const project = await serviceFor(c).update(userId, projectIdFrom(c), input);
   return c.json(successResponse(project, "Project updated"));
 }

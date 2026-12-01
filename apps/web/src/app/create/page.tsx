@@ -1,14 +1,10 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { startTransition, useState } from "react";
 import { CreateProjectView } from "@/components/planner/create/create-project-view";
-import { usePlannerLayout } from "@/components/planner/planner-layout";
-import {
-  confirmProjectTransformation,
-  generateProjectTransformation,
-  type ProjectTransformationResponse,
-} from "@/lib/api";
+import { usePlannerLayout } from "@/hooks/planner/usePlannerLayout";
+import { generateProjectTransformation, type ProjectTransformationResponse } from "@/lib/api";
 import { InitialPlanReview } from "@/components/planner/create/InitialPlanReview";
 
 export default function CreatePage() {
@@ -29,7 +25,11 @@ export default function CreatePage() {
           router.push(`/project?id=${encodeURIComponent(review.projectId)}`);
         }}
         onRejected={() => {
-          setReview(undefined);
+          startTransition(() => {
+            setPendingProjectId("");
+            setReview(undefined);
+            router.replace(`/project?id=${encodeURIComponent(review.projectId)}`);
+          });
         }}
       />
     );
@@ -47,7 +47,7 @@ export default function CreatePage() {
             "Create a complete initial project plan with practical phases and actionable tasks based on this project description.",
             options.dueDate
               ? `Finish by ${options.dueDate}.`
-              : "Choose a reasonable schedule starting today.",
+              : "Leave task dates unspecified unless the project description supplies them.",
             options.teamSize ? `The team has ${options.teamSize} people.` : "",
           ]
             .filter(Boolean)
@@ -55,13 +55,10 @@ export default function CreatePage() {
 
           try {
             const proposal = await generateProjectTransformation(id, instruction);
-            if (proposal.proposedProject.project.newMilestones?.length) {
-              setReview({ projectId: id, proposal });
-              return;
-            }
-            await confirmProjectTransformation(id, proposal.proposalId);
+            setReview({ projectId: id, proposal });
+            return;
           } catch (error) {
-            await refreshProjects();
+            await refreshProjects().catch(() => undefined);
             throw error;
           }
         }

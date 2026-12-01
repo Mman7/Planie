@@ -1,3 +1,4 @@
+import { readJson } from "../../lib/request";
 import { createDatabase } from "@repo/database";
 import type { Context } from "hono";
 import type { AppEnv } from "../../config/env";
@@ -19,7 +20,7 @@ export async function listMembers(c: Context<AppEnv>) {
 
 export async function createInvitation(c: Context<AppEnv>) {
   const collaboration = await service(c);
-  const { role } = roleSchema.parse(await c.req.json());
+  const { role } = roleSchema.parse(await readJson(c));
   return c.json(successResponse(await collaboration.invite(role)), 201);
 }
 
@@ -29,7 +30,7 @@ export async function revokeInvitation(c: Context<AppEnv>) {
 
 export async function updateMember(c: Context<AppEnv>) {
   const collaboration = await service(c);
-  const { role } = roleSchema.parse(await c.req.json());
+  const { role } = roleSchema.parse(await readJson(c));
   return c.json(successResponse(await collaboration.update(c.req.param("memberId") ?? "", role)));
 }
 

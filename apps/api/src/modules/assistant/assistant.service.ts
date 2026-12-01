@@ -1,4 +1,4 @@
-import type { AIProvider } from "../ai/types/ai.types";
+import { AI_REQUEST_TIMEOUT_MS, type AIProvider } from "../ai/types/ai.types";
 import { ConflictError } from "../../lib/errors";
 import type {
   AssistantMessage,
@@ -8,6 +8,7 @@ import type {
 import { assistantFailure, conversationNotFound, projectNotFound } from "./assistant.errors";
 import { runAssistantTurn } from "./assistant.turn";
 import { createProposalService } from "./assistant.proposals.service";
+import { buildAssistantHistory } from "./assistant-history";
 import type { ProjectLoader } from "./assistant.context";
 import {
   turnOptionsSchema,
@@ -16,10 +17,12 @@ import {
   type UpdateConversationInput,
 } from "./assistant.validation";
 
-const HISTORY_LIMIT = 16;
+export { conversationView } from "./assistant.repository";
+
 const DISPLAY_LIMIT = 50;
-// A turn can perform up to four provider requests of 25 seconds each.
-const TURN_LEASE_MS = 120_000;
+// Keep the lease beyond the provider deadline so the Worker can save its reply.
+const LEASE_WRITE_GRACE_MS = 10_000;
+const TURN_LEASE_MS = AI_REQUEST_TIMEOUT_MS + LEASE_WRITE_GRACE_MS;
 
 function buildMessage(
   id: string,
@@ -59,19 +62,27 @@ async function generateTurn(
 ) {
   const input = { requestId: userMessage.requestId, content: userMessage.content };
   try {
-    const [history, record] = await Promise.all([
-      repository.history(key, HISTORY_LIMIT, userMessage, true),
-      lease.projectId ? loadProject(key.userId, lease.projectId) : undefined,
-    ]);
+    const record = lease.projectId ? await loadProject(key.userId, lease.projectId) : undefined;
     if (lease.projectId && !record) {
       throw projectNotFound();
     }
+    const deadlineAt = lease.expiresAt - LEASE_WRITE_GRACE_MS;
+    const context = await buildAssistantHistory(repository, provider, userMessage, {
+      projectId: lease.projectId,
+      deadlineAt,
+    });
     const reply = await runAssistantTurn(provider, {
-      history: history.filter((message) => message.id !== userMessage.id),
+      ...context,
       record,
       content: userMessage.content,
+      deadlineAt,
       ...turnOptionsSchema.parse(lease.options),
       onProgress,
+      onTool: async (tool) => {
+        if (!(await repository.recordTool(userMessage.id, lease.token, tool))) {
+          throw new ConflictError("MESSAGE_PENDING", "This message is already being processed.");
+        }
+      },
     });
     return {
       message: {
@@ -113,7 +124,7 @@ export function createAssistantService(
   }
 
   async function existingReply(key: ConversationKey, requestId: string) {
-    const reply = await repository.findReply(key.id, requestId);
+    const reply = await repository.findReply(key, requestId);
     if (reply) return reply;
     throw new ConflictError("MESSAGE_PENDING", "This message is already being processed.");
   }
@@ -145,11 +156,12 @@ export function createAssistantService(
     );
     if (!reply) return existingReply(key, input.requestId);
     if (result.failure) throw result.failure;
+    await authorizeProject(key.userId, claim.lease.projectId);
     return reply;
   }
 
   return {
-    list: (userId: string) => repository.list(userId),
+    list: repository.list,
     get,
     async create(userId: string, input: CreateConversationInput) {
       await authorizeProject(userId, input.projectId);
@@ -182,7 +194,20 @@ export function createAssistantService(
       if (beforeId && !cursor) {
         return [];
       }
-      return repository.history(key, DISPLAY_LIMIT, cursor);
+      const messages = await repository.history(key, DISPLAY_LIMIT, cursor);
+      const toolCalls = await repository.toolCalls(
+        messages.filter(({ role }) => role === "USER").map(({ id }) => id),
+      );
+      const byMessage = new Map<string, Omit<(typeof toolCalls)[number], "messageId">[]>();
+      for (const { messageId, ...tool } of toolCalls) {
+        const entries = byMessage.get(messageId) ?? [];
+        entries.push(tool);
+        byMessage.set(messageId, entries);
+      }
+      return messages.map((message) => {
+        const entries = byMessage.get(message.id);
+        return entries ? { ...message, toolCalls: entries } : message;
+      });
     },
     send,
     decide: createProposalService(repository, loadProject),

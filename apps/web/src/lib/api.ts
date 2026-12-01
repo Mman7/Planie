@@ -1,4 +1,4 @@
-import { API_URL } from "./auth";
+import { API_URL, reportSessionExpired } from "./auth";
 import type {
   CreatePhasePayload,
   CreateTaskPayload,
@@ -179,6 +179,7 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const payload = (await response.json().catch(() => null)) as
     ApiResponse<T> | { error?: { message?: string }; message?: string } | null;
   if (!response.ok) {
+    reportSessionExpired(response);
     throw new Error(payload && "error" in payload ? payload.error?.message : "Request failed");
   }
   if (response.status === 204) return undefined as T;
@@ -196,13 +197,14 @@ interface ProjectPage {
   limit: number;
 }
 
-export async function listProjects() {
-  const first = await request<ProjectPage>("/api/projects");
+export async function listProjects(signal?: AbortSignal) {
+  const first = await request<ProjectPage>("/api/projects", { signal });
   const projects = new Map(first.items.map((project) => [project.id, project]));
   const lastPage = Math.ceil(first.total / first.limit);
   for (let page = first.page + 1; page <= lastPage; page++) {
     const next = await request<ProjectPage>(
       `/api/projects?page=${String(page)}&limit=${String(first.limit)}`,
+      { signal },
     );
     for (const project of next.items) projects.set(project.id, project);
   }
@@ -236,8 +238,11 @@ export function deleteProject(projectId: string) {
   return request<undefined>(`/api/projects/${projectId}`, { method: "DELETE" });
 }
 
-export function listPhases(projectId: string) {
-  return request<ApiPhase[]>(`/api/projects/${projectId}/phases`);
+export function getProjectPlan(projectId: string, signal?: AbortSignal) {
+  return request<{ phases: ApiPhase[]; tasks: ApiTask[]; dependencies: ApiDependency[] }>(
+    `/api/projects/${encodeURIComponent(projectId)}/plan`,
+    { signal },
+  );
 }
 
 export function createPhase(projectId: string, input: CreatePhasePayload) {
@@ -265,10 +270,6 @@ export function deletePhase(projectId: string, phaseId: string) {
   return request<undefined>(`/api/projects/${projectId}/phases/${phaseId}`, { method: "DELETE" });
 }
 
-export function listTasks(projectId: string) {
-  return request<ApiTask[]>(`/api/projects/${projectId}/tasks`);
-}
-
 export function createTask(projectId: string, input: CreateTaskPayload) {
   return request<ApiTask>(`/api/projects/${projectId}/tasks`, {
     method: "POST",
@@ -285,10 +286,6 @@ export function updateTask(projectId: string, taskId: string, input: UpdateTaskP
 
 export function deleteTask(projectId: string, taskId: string) {
   return request<undefined>(`/api/projects/${projectId}/tasks/${taskId}`, { method: "DELETE" });
-}
-
-export function listDependencies(projectId: string) {
-  return request<ApiDependency[]>(`/api/projects/${projectId}/dependencies`);
 }
 
 export function addDependency(projectId: string, taskId: string, dependsOnTaskId: string) {

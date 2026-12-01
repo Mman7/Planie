@@ -249,8 +249,27 @@ interface ChatEntryProps {
 function ChatEntry({ message, projectId, decision, busy, onDecision }: ChatEntryProps) {
   if (message.role === "USER") {
     return (
-      <div className="ml-auto max-w-[88%] rounded-2xl rounded-br-sm bg-[#f0ebfa] px-4 py-3 text-sm break-words whitespace-pre-wrap">
-        {message.content}
+      <div className="ml-auto max-w-[88%] space-y-2">
+        <div className="rounded-2xl rounded-br-sm bg-[#f0ebfa] px-4 py-3 text-sm break-words whitespace-pre-wrap">
+          {message.content}
+        </div>
+        {message.toolCalls?.map((tool) => (
+          <details key={tool.id} className="rounded-md border px-3 py-2 text-xs">
+            <summary className="cursor-pointer break-all">
+              {TOOL_LABELS[tool.name] ?? tool.name}
+            </summary>
+            <dl className="mt-2 space-y-1">
+              <dt>Arguments</dt>
+              <dd>
+                <pre className="max-h-48 overflow-auto">{tool.arguments}</pre>
+              </dd>
+              <dt>Result</dt>
+              <dd>
+                <pre className="max-h-48 overflow-auto">{JSON.stringify(tool.result, null, 2)}</pre>
+              </dd>
+            </dl>
+          </details>
+        ))}
       </div>
     );
   }

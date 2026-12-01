@@ -1,4 +1,11 @@
-import { index, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
+import {
+  index,
+  integer,
+  primaryKey,
+  sqliteTable,
+  text,
+  uniqueIndex,
+} from "drizzle-orm/sqlite-core";
 import { user } from "./auth.schema";
 import { projects } from "./project.schema";
 
@@ -11,6 +18,7 @@ export const assistantConversations = sqliteTable(
       .references(() => user.id, { onDelete: "cascade" }),
     projectId: text("project_id").references(() => projects.id, { onDelete: "set null" }),
     title: text("title").notNull(),
+    titleProjectScope: text("title_project_scope"),
     createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
     updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
   },
@@ -55,3 +63,31 @@ export const assistantTurnLeases = sqliteTable("assistant_turn_leases", {
   projectId: text("project_id"),
   options: text("options", { mode: "json" }).$type<unknown>().notNull(),
 });
+
+export const assistantConversationSummaries = sqliteTable(
+  "assistant_conversation_summaries",
+  {
+    conversationId: text("conversation_id")
+      .notNull()
+      .references(() => assistantConversations.id, { onDelete: "cascade" }),
+    projectScope: text("project_scope").notNull(),
+    throughId: text("through_id").notNull(),
+    throughAt: integer("through_at", { mode: "timestamp_ms" }).notNull(),
+    content: text("content").notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.conversationId, table.projectScope] })],
+);
+
+export const assistantToolCalls = sqliteTable(
+  "assistant_tool_calls",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    messageId: text("message_id")
+      .notNull()
+      .references(() => assistantMessages.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    arguments: text("arguments").notNull(),
+    result: text("result", { mode: "json" }).$type<unknown>().notNull(),
+  },
+  (table) => [index("assistant_tool_calls_message_idx").on(table.messageId, table.id)],
+);

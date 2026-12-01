@@ -1,13 +1,16 @@
+import { readJson } from "../../lib/request";
 import type { Context } from "hono";
 import { streamSSE } from "hono/streaming";
 import type { AppEnv } from "../../config/env";
 import { errorResponse, successResponse } from "../../lib/response";
-import { AppError } from "../../lib/errors";
 import { requireUserId } from "../auth/auth.session";
 import { assistantFromEnv } from "./assistant.factory";
+import { requireInferenceBudget } from "../ai/ai-inference-limit";
 import { assistantFailure } from "./assistant.errors";
 import { decisionSchema } from "./assistant.actions.validation";
+import { conversationView } from "./assistant.service";
 import {
+  conversationListSchema,
   createConversationSchema,
   sendMessageSchema,
   updateConversationSchema,
@@ -21,30 +24,26 @@ async function key(c: Context<AppEnv>) {
   return { userId: await requireUserId(c), id: c.req.param("id") ?? "" };
 }
 
-function body(c: Context<AppEnv>) {
-  return c.req.json<unknown>().catch(() => {
-    throw new AppError("INVALID_JSON", "The request body must be valid JSON.", 400);
-  });
-}
-
 export async function listConversations(c: Context<AppEnv>) {
-  return c.json(successResponse(await service(c).list(await requireUserId(c))));
+  const userId = await requireUserId(c);
+  const input = conversationListSchema.parse(c.req.query());
+  return c.json(successResponse(await service(c).list(userId, input)));
 }
 
 export async function createConversation(c: Context<AppEnv>) {
   const userId = await requireUserId(c);
-  const input = createConversationSchema.parse(await body(c));
-  return c.json(successResponse(await service(c).create(userId, input)), 201);
+  const input = createConversationSchema.parse(await readJson(c));
+  return c.json(successResponse(conversationView(await service(c).create(userId, input))), 201);
 }
 
 export async function getConversation(c: Context<AppEnv>) {
-  return c.json(successResponse(await service(c).get(await key(c))));
+  return c.json(successResponse(conversationView(await service(c).get(await key(c)))));
 }
 
 export async function updateConversation(c: Context<AppEnv>) {
   const conversation = await key(c);
-  const input = updateConversationSchema.parse(await body(c));
-  return c.json(successResponse(await service(c).update(conversation, input)));
+  const input = updateConversationSchema.parse(await readJson(c));
+  return c.json(successResponse(conversationView(await service(c).update(conversation, input))));
 }
 
 export async function deleteConversation(c: Context<AppEnv>) {
@@ -59,7 +58,7 @@ export async function listMessages(c: Context<AppEnv>) {
 
 export async function decideProposal(c: Context<AppEnv>) {
   const conversation = await key(c);
-  const decision = decisionSchema.parse(await body(c));
+  const decision = decisionSchema.parse(await readJson(c));
   const result = await service(c).decide(
     { ...conversation, proposalId: c.req.param("proposalId") ?? "" },
     decision,
@@ -69,12 +68,13 @@ export async function decideProposal(c: Context<AppEnv>) {
 
 export async function sendMessage(c: Context<AppEnv>) {
   const conversation = await key(c);
-  const input = sendMessageSchema.parse(await body(c));
-  const assistant = service(c);
+  const input = sendMessageSchema.parse(await readJson(c));
+  const assistant = assistantFromEnv(c.env, conversation.userId);
+  await assistant.get(conversation);
+  await requireInferenceBudget(c, conversation.userId);
   if (!c.req.header("Accept")?.includes("text/event-stream")) {
     return c.json(successResponse(await assistant.send(conversation, input)));
   }
-  await assistant.get(conversation);
   return streamSSE(c, async (stream) => {
     try {
       const result = await assistant.send(conversation, input, async (tool) => {

@@ -1,8 +1,13 @@
 import { cors } from "hono/cors";
 import { Hono } from "hono";
 import { assistantRoutes } from "./modules/assistant/assistant.routes";
-import type { AppEnv, Bindings } from "./config/env";
+import { assertPublicApiConfiguration, type AppEnv, type Bindings } from "./config/env";
 import { errorMiddleware } from "./middleware/error.middleware";
+import {
+  configuredOrigin,
+  limitRequestBody,
+  requireWriteOrigin,
+} from "./middleware/request-policy";
 import { successResponse } from "./lib/response";
 import { getCurrentUser } from "./modules/auth/auth.controller";
 import { createRequestAuth } from "./modules/auth/auth";
@@ -30,17 +35,23 @@ export function createApp() {
     c.set("requestId", crypto.randomUUID());
     await next();
   });
+  app.use("/api/*", async (c, next) => {
+    assertPublicApiConfiguration(c.env, c.req.url);
+    await next();
+  });
   app.use(
     "/api/*",
     cors({
-      origin: (origin, c) => {
-        const configuredOrigin = (c.env as Bindings).CORS_ORIGIN ?? "http://localhost:3000";
-        if (origin && /^https?:\/\/localhost(?::\d+)?$/.test(origin)) return origin;
-        return configuredOrigin;
-      },
+      origin: (origin, c) => (origin === configuredOrigin(c.env as Bindings) ? origin : undefined),
       credentials: true,
+      exposeHeaders: ["Retry-After"],
     }),
   );
+  app.use("/api/*", async (c, next) => {
+    c.header("X-Content-Type-Options", "nosniff");
+    await next();
+  });
+  app.use("/api/*", requireWriteOrigin, limitRequestBody(96 * 1024));
 
   app.get("/api/health", async (c) => {
     await c.env.DB.prepare("SELECT 1 AS connected").first();

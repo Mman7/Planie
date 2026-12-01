@@ -8,6 +8,8 @@ This guide covers the AI features currently implemented in AI Project Planner, h
 
 The project view's **Transform with AI** action accepts a natural-language instruction and asks Gemini to propose changes to the selected project. The proposal can update project details, phases, tasks, dates, priorities, statuses, and task dependencies, as well as add or remove phases and tasks when requested. The project name is immutable.
 
+**Create with AI** creates a blank project and presents the generated plan for review. Select **Apply plan** to save the proposed changes, or **Reject plan** to discard the proposal and open the blank project. Return to **Create project** to start a separate project.
+
 The user reviews a preview of the changes before confirming or rejecting it. Generating a proposal does not modify the project. Proposals expire after 15 minutes; confirmation is rejected if the project changed after the proposal was generated. Completed tasks cannot be moved back to an incomplete status. Existing tasks and phases are preserved unless the instruction explicitly asks to delete, remove, discard, merge, combine, or split items.
 
 The project assistant uses the same proposal-and-review workflow. It accepts instructions and offers quick actions to suggest missing tasks or review risks and add mitigation tasks. It is a project-editing assistant, not a general-purpose chat endpoint: messages result in project proposals rather than free-form answers.
@@ -38,9 +40,9 @@ flowchart TD
 ### Request and response data
 
 1. The browser sends the project ID in the route, the user's instruction in the JSON body, and the Better Auth session cookie. The API derives the owner ID from the session; clients cannot choose an owner ID.
-2. The API loads the project only when its `ownerId` and project ID match. It constructs a context containing project details; phase IDs, names, descriptions, dates, and ordering; task IDs, titles, descriptions, status, priority, estimates, dates, phase membership, and dependencies.
+2. The API loads a project the caller owns or can edit. The context includes project details, phase IDs and dates, task IDs and dates, ordering, estimates, phase membership, and dependencies.
 3. The server combines that context with the instruction and rules for preserving IDs, keeping the project name unchanged, maintaining valid references, and returning a complete structured project. It calls Gemini from the Worker using the server-side `GEMINI_API_KEY` and a JSON response schema.
-4. The response is parsed and validated on the server. Existing phases/tasks keep their IDs; proposed new phases/tasks use temporary references. The validator rejects unknown IDs, missing task dates, invalid relationships, duplicate or circular dependencies, and attempts to reset completed tasks.
+4. The server parses and validates the response. Existing phases and tasks keep their IDs. New phases and tasks use temporary references. Validation rejects invalid dates, unknown or removed dependency targets, duplicate or circular dependencies, and attempts to reset completed tasks.
 5. The API stores the proposal JSON together with its owner ID, project ID, original project snapshot, and expiry time. It returns the proposal ID, original and proposed project, change lists, and expiry timestamp. The UI renders the changes for review.
 6. On confirmation, the API loads the stored proposal and current project again. It checks that the proposal belongs to this user and project, has not expired, and that the current project still matches the saved snapshot. It validates the saved proposal again, generates permanent IDs for new entities, and applies project, phase, task, and dependency changes in a database batch. The proposal is removed as part of applying it. If the project changed meanwhile, confirmation fails as stale and the user needs a new proposal.
 7. On rejection, the API deletes the stored proposal without changing the project.
@@ -94,11 +96,11 @@ The API defaults to `http://localhost:8787`; the web app defaults to `http://loc
 
 All project transformation endpoints require an authenticated Better Auth session and are scoped to the signed-in user's project. The app uses these routes:
 
-| Method | Route | Purpose |
-| --- | --- | --- |
-| `POST` | `/api/projects/:projectId/ai/transform` | Generate a proposal from an instruction |
-| `POST` | `/api/projects/:projectId/ai/transform/confirm` | Apply a proposal |
-| `POST` | `/api/projects/:projectId/ai/transform/reject` | Discard a proposal |
+| Method | Route                                           | Purpose                                 |
+| ------ | ----------------------------------------------- | --------------------------------------- |
+| `POST` | `/api/projects/:projectId/ai/transform`         | Generate a proposal from an instruction |
+| `POST` | `/api/projects/:projectId/ai/transform/confirm` | Apply a proposal                        |
+| `POST` | `/api/projects/:projectId/ai/transform/reject`  | Discard a proposal                      |
 
 Generate a proposal by sending a JSON body with an `instruction` between 1 and 5,000 characters:
 
@@ -159,7 +161,7 @@ Example response:
 
 ## Validation and Provider Behavior
 
-Project transformation output is parsed against a structured schema and checked against project rules before it can become a proposal. These checks cover valid dates and ranges, project-owned entity IDs, task and phase references, unique dependencies, and circular dependencies. Tasks in proposals must have start and due dates. Invalid AI output is rejected rather than applied.
+Project transformation output is checked against a structured schema and project rules before it becomes a proposal. Task start and due dates are independently optional. Estimates by themselves leave tasks unscheduled. See the [shared inference limit](api-reference.md#response-format) for generation requests.
 
 The Gemini provider uses a bounded request timeout and retries eligible transient failures. The project transformation flow uses structured JSON output; the playground uses text generation. Provider configuration, authentication, rate-limit, timeout, and invalid-output errors are returned through the API error response.
 

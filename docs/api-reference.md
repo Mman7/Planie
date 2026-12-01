@@ -12,13 +12,17 @@ clients such as Postman must retain the cookie returned by the auth endpoints.
 The request examples below omit the `Cookie` header for readability; include
 your signed-in session cookie when calling them.
 
-| Method | Path | Purpose |
-| --- | --- | --- |
-| `GET` | `/api/auth/me` | Return the current user, or `401` if there is no session |
-| `GET`, `POST` | `/api/auth/*` | Better Auth email/password and session endpoints |
+| Method        | Path           | Purpose                                                  |
+| ------------- | -------------- | -------------------------------------------------------- |
+| `GET`         | `/api/auth/me` | Return the current user, or `401` if there is no session |
+| `GET`, `POST` | `/api/auth/*`  | Better Auth email/password and session endpoints         |
 
 The health endpoint does not require a session. AI routes and their request
 examples are documented in [AI Features and Development Guide](./ai-development.md).
+
+For browser access, set `CORS_ORIGIN` to the exact web app origin. Browser writes
+from that origin or the API's own origin are accepted. An authenticated API
+client can send requests without a browser `Origin` header.
 
 ## Response format
 
@@ -32,7 +36,8 @@ Successful responses with a body use this envelope:
 }
 ```
 
-Delete operations return `204 No Content`. Errors use a consistent shape:
+Delete routes return the status or response body documented for the feature.
+Errors use a consistent shape:
 
 ```json
 {
@@ -46,40 +51,51 @@ Delete operations return `204 No Content`. Errors use a consistent shape:
 
 Invalid request bodies or query parameters return `400`; missing sessions return
 `401`; missing resources return `404`; domain conflicts such as invalid date
-ranges or dependency cycles return `409`.
+ranges or dependency cycles return `409`. Browser mutations from other origins
+return `403` with `ORIGIN_NOT_ALLOWED`. Request bodies above 96 KiB return `413`
+with `REQUEST_TOO_LARGE`. The project transformation routes use smaller limits.
+
+Assistant turns, project transformation generation, and AI Playground share a
+per-account limit of 20 requests per UTC minute. Excess requests return `429`
+with `AI_REQUEST_LIMIT` and a `Retry-After` header in seconds.
 
 ## Health
 
-| Method | Path | Purpose |
-| --- | --- | --- |
-| `GET` | `/api/health` | Check API and D1 connectivity |
+| Method | Path          | Purpose                       |
+| ------ | ------------- | ----------------------------- |
+| `GET`  | `/api/health` | Check API and D1 connectivity |
 
 The response data is `{ "status": "healthy", "database": "connected" }`.
 
 ## Projects
 
-All project routes are scoped to the signed-in owner.
+Project reads are scoped to the signed-in owner or member. Project settings and
+destructive project actions require an owner. See [Project collaboration](project-collaboration.md).
 
-| Method | Path | Purpose |
-| --- | --- | --- |
-| `GET` | `/api/projects` | List projects, with filters and pagination |
-| `POST` | `/api/projects` | Create a project |
-| `GET` | `/api/projects/:projectId` | Get one project |
-| `PATCH` | `/api/projects/:projectId` | Update supplied project fields |
-| `DELETE` | `/api/projects/:projectId` | Delete a project (`204`) |
+| Method   | Path                            | Purpose                                                     |
+| -------- | ------------------------------- | ----------------------------------------------------------- |
+| `GET`    | `/api/projects`                 | List projects, with filters and pagination                  |
+| `POST`   | `/api/projects`                 | Create a project                                            |
+| `GET`    | `/api/projects/:projectId`      | Get one project                                             |
+| `GET`    | `/api/projects/:projectId/plan` | Read the project's phases, tasks, and dependencies together |
+| `PATCH`  | `/api/projects/:projectId`      | Update supplied project fields                              |
+| `DELETE` | `/api/projects/:projectId`      | Delete a project (`204`)                                    |
 
 List query parameters:
 
-| Parameter | Accepted values | Default |
-| --- | --- | --- |
-| `status` | `PLANNING`, `ACTIVE`, `ON_HOLD`, `COMPLETED`, `ARCHIVED` | — |
-| `priority` | `LOW`, `MEDIUM`, `HIGH`, `URGENT` | — |
-| `page` | Integer, at least `1` | `1` |
-| `limit` | Integer from `1` to `100` | `20` |
-| `sort` | `createdAt`, `updatedAt`, `name`, `dueDate` | `updatedAt` |
-| `direction` | `asc`, `desc` | `desc` |
+| Parameter   | Accepted values                                          | Default     |
+| ----------- | -------------------------------------------------------- | ----------- |
+| `status`    | `PLANNING`, `ACTIVE`, `ON_HOLD`, `COMPLETED`, `ARCHIVED` | —           |
+| `priority`  | `LOW`, `MEDIUM`, `HIGH`, `URGENT`                        | —           |
+| `page`      | Integer, at least `1`                                    | `1`         |
+| `limit`     | Integer from `1` to `100`                                | `20`        |
+| `sort`      | `createdAt`, `updatedAt`, `name`, `dueDate`              | `updatedAt` |
+| `direction` | `asc`, `desc`                                            | `desc`      |
 
 The list's `data` contains `items`, `total`, `page`, and `limit`.
+
+The combined plan's `data` contains `phases`, `tasks`, and `dependencies` from one
+D1 batch. A missing project or a project outside the caller's membership returns `404`.
 
 Create and update bodies accept `name`, `description`, `color`, `icon`,
 `status`, `priority`, `startDate`, and `dueDate`. For example:
@@ -106,14 +122,14 @@ its due date. On `PATCH`, send only fields to change; setting `startDate` or
 
 Phases belong to a project and are returned in position order.
 
-| Method | Path | Purpose |
-| --- | --- | --- |
-| `GET` | `/api/projects/:projectId/phases` | List phases |
-| `POST` | `/api/projects/:projectId/phases` | Create a phase |
-| `GET` | `/api/projects/:projectId/phases/:phaseId` | Get a phase |
-| `PATCH` | `/api/projects/:projectId/phases/:phaseId` | Update supplied phase fields |
-| `DELETE` | `/api/projects/:projectId/phases/:phaseId` | Delete a phase (`204`) |
-| `PATCH` | `/api/projects/:projectId/phases/reorder` | Set phase order |
+| Method   | Path                                       | Purpose                      |
+| -------- | ------------------------------------------ | ---------------------------- |
+| `GET`    | `/api/projects/:projectId/phases`          | List phases                  |
+| `POST`   | `/api/projects/:projectId/phases`          | Create a phase               |
+| `GET`    | `/api/projects/:projectId/phases/:phaseId` | Get a phase                  |
+| `PATCH`  | `/api/projects/:projectId/phases/:phaseId` | Update supplied phase fields |
+| `DELETE` | `/api/projects/:projectId/phases/:phaseId` | Delete a phase (`204`)       |
+| `PATCH`  | `/api/projects/:projectId/phases/reorder`  | Set phase order              |
 
 Phase bodies accept `name`, `description`, `position`, `startDate`, `dueDate`,
 `endDate`, and `isOnHold`. `dueDate` is the API name returned for the stored
@@ -124,17 +140,18 @@ may be `null`. Reorder phases with:
 { "phaseIds": ["phase-id-1", "phase-id-2"] }
 ```
 
-The IDs must be unique and belong to the project.
+Include every phase ID in the project exactly once. Deleting a phase moves its
+tasks to the unassigned list by clearing their `phaseId`.
 
 ## Tasks
 
-| Method | Path | Purpose |
-| --- | --- | --- |
-| `GET` | `/api/projects/:projectId/tasks` | List tasks |
-| `POST` | `/api/projects/:projectId/tasks` | Create a task |
-| `GET` | `/api/projects/:projectId/tasks/:taskId` | Get a task |
-| `PATCH` | `/api/projects/:projectId/tasks/:taskId` | Update supplied task fields |
-| `DELETE` | `/api/projects/:projectId/tasks/:taskId` | Delete a task (`204`) |
+| Method   | Path                                     | Purpose                     |
+| -------- | ---------------------------------------- | --------------------------- |
+| `GET`    | `/api/projects/:projectId/tasks`         | List tasks                  |
+| `POST`   | `/api/projects/:projectId/tasks`         | Create a task               |
+| `GET`    | `/api/projects/:projectId/tasks/:taskId` | Get a task                  |
+| `PATCH`  | `/api/projects/:projectId/tasks/:taskId` | Update supplied task fields |
+| `DELETE` | `/api/projects/:projectId/tasks/:taskId` | Delete a task (`204`)       |
 
 Task bodies accept `phaseId`, `assigneeId`, `title`, `description`, `status`,
 `priority`, `startDate`, `dueDate`, `estimatedMinutes`, `actualMinutes`, and
@@ -144,16 +161,19 @@ Task bodies accept `phaseId`, `assigneeId`, `title`, `description`, `status`,
 not be later than due. On `PATCH`, date fields may be set to `null` to clear
 them.
 
+Completing a task sets `completedAt`. Repeating the completed status preserves
+that timestamp. Moving the task out of `COMPLETED` clears it.
+
 ## Dependencies
 
 Dependencies are directed: if task A depends on task B, use A's ID as
 `:taskId` and B's ID as `dependsOnTaskId`.
 
-| Method | Path | Purpose |
-| --- | --- | --- |
-| `GET` | `/api/projects/:projectId/dependencies` | List project dependencies |
-| `POST` | `/api/projects/:projectId/tasks/:taskId/dependencies` | Add a dependency |
-| `DELETE` | `/api/projects/:projectId/tasks/:taskId/dependencies` | Remove a dependency |
+| Method   | Path                                                  | Purpose                   |
+| -------- | ----------------------------------------------------- | ------------------------- |
+| `GET`    | `/api/projects/:projectId/dependencies`               | List project dependencies |
+| `POST`   | `/api/projects/:projectId/tasks/:taskId/dependencies` | Add a dependency          |
+| `DELETE` | `/api/projects/:projectId/tasks/:taskId/dependencies` | Remove a dependency       |
 
 Add or remove a dependency with this JSON body:
 
@@ -165,6 +185,10 @@ Both tasks must belong to the project. Self-dependencies, duplicate edges, and
 cycles are rejected with a conflict response.
 
 ## Examples and source of truth
+
+The [Assistant](assistant.md), [Inbox](inbox.md), [project collaboration](project-collaboration.md),
+[project templates](project-templates.md), and [Settings and account](settings-and-account.md)
+guides document those feature APIs.
 
 The root [README](../README.md) explains local setup and includes instructions
 for generating and importing the Postman collection. The full request

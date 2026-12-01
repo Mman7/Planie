@@ -1,3 +1,4 @@
+import { readJson } from "../../lib/request";
 import { createDatabase } from "@repo/database";
 import type { Context } from "hono";
 import type { AppEnv } from "../../config/env";
@@ -20,13 +21,13 @@ export async function listComments(c: Context<AppEnv>) {
 
 export async function createComment(c: Context<AppEnv>) {
   const comments = await service(c);
-  const { content } = commentSchema.parse(await c.req.json());
+  const { content } = commentSchema.parse(await readJson(c));
   return c.json(successResponse(await comments.create(content)), 201);
 }
 
 export async function updateComment(c: Context<AppEnv>) {
   const comments = await service(c);
-  const { content } = commentSchema.parse(await c.req.json());
+  const { content } = commentSchema.parse(await readJson(c));
   return c.json(successResponse(await comments.update(c.req.param("commentId") ?? "", content)));
 }
 

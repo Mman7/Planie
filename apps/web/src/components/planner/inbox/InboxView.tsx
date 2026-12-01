@@ -12,11 +12,13 @@ function projectPath({ projectId, taskId }: InboxItem) {
   return `/project?${query.toString()}`;
 }
 
-export function InboxView({ userId }: { userId: string }) {
+export function InboxView({ userId, email }: { userId: string; email: string }) {
   const [items, setItems] = useState<InboxItem[]>();
   const [error, setError] = useState("");
   const [version, setVersion] = useState(0);
-  const settings = useSettingsStore((state) => state.original);
+  const settings = useSettingsStore((state) =>
+    state.original?.profile.email === email ? state.original : null,
+  );
   const enabled = settings?.notifications.inAppEnabled === true;
 
   useEffect(() => {

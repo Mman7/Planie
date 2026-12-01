@@ -1,3 +1,4 @@
+import { readJson } from "../../lib/request";
 import { createDatabase } from "@repo/database";
 import type { Context } from "hono";
 import type { AppEnv } from "../../config/env";
@@ -21,7 +22,7 @@ export async function listMilestones(c: Context<AppEnv>) {
 export async function createMilestone(c: Context<AppEnv>) {
   const milestones = await service(c);
   return c.json(
-    successResponse(await milestones.create(createMilestoneSchema.parse(await c.req.json()))),
+    successResponse(await milestones.create(createMilestoneSchema.parse(await readJson(c)))),
     201,
   );
 }
@@ -30,7 +31,7 @@ export async function updateMilestone(c: Context<AppEnv>) {
   const milestones = await service(c);
   const id = c.req.param("milestoneId") ?? "";
   return c.json(
-    successResponse(await milestones.update(id, updateMilestoneSchema.parse(await c.req.json()))),
+    successResponse(await milestones.update(id, updateMilestoneSchema.parse(await readJson(c)))),
   );
 }
 

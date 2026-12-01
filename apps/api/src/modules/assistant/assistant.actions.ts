@@ -82,8 +82,11 @@ function applyTaskFields(
   if (after.phaseId && !context.record.phases.some(({ id }) => id === after.phaseId)) {
     throw new ConflictError("INVALID_PHASE", "The task phase must belong to this project.");
   }
-  if (patch.status && patch.status !== existingStatus(task.status)) {
-    after.completedAt = patch.status === TaskStatus.Completed ? context.now : null;
+  if (patch.status) {
+    const previousCompletion =
+      existingStatus(task.status) === TaskStatus.Completed ? task.completedAt : null;
+    after.completedAt =
+      patch.status === TaskStatus.Completed ? (previousCompletion ?? context.now) : null;
   }
   if (!calculateDueDate) {
     requireTaskDates(after);

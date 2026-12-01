@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { Priority, ProjectStatus } from "@repo/shared";
 
-const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD dates");
+const dateSchema = z.iso.date();
 
 export const projectStatusSchema = z.enum(ProjectStatus);
 

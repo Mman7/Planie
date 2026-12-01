@@ -5,14 +5,14 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { ProjectView } from "@/components/planner/project/project-view";
-import { usePlannerLayout } from "@/components/planner/planner-layout";
+import { usePlannerLayout } from "@/hooks/planner/usePlannerLayout";
 
 export function ProjectContent() {
   return (
     <>
       <Link
         href="/projects"
-        className="mb-3 inline-flex min-h-11 items-center gap-2 rounded-lg px-2 text-sm font-medium text-muted-foreground hover:bg-white hover:text-primary focus-visible:outline-2 focus-visible:outline-primary"
+        className="mb-3 inline-flex min-h-11 shrink-0 items-center gap-2 self-start rounded-lg px-2 text-sm font-medium text-muted-foreground hover:bg-white hover:text-primary focus-visible:outline-2 focus-visible:outline-primary"
       >
         <ArrowLeft aria-hidden="true" className="size-4" />
         Back to My Projects
@@ -72,6 +72,7 @@ function ProjectDetails() {
   }
   return (
     <ProjectView
+      key={JSON.stringify([project.id, taskId])}
       project={project}
       highlightedTaskId={taskId}
       projects={projects}

@@ -7,7 +7,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { useProjectMembers } from "./useProjectMembers";
+import { useProjectMembers } from "@/hooks/project/useProjectMembers";
 
 interface AssigneeSelectProps {
   projectId: string;

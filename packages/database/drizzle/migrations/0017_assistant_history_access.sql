@@ -1,0 +1,1 @@
+ALTER TABLE `assistant_conversations` ADD `title_project_scope` text;

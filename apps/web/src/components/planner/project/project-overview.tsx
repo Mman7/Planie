@@ -1,9 +1,12 @@
-import { AlertTriangle, ArrowRight, CalendarClock, CircleDot, Target } from "lucide-react";
+import { ArrowRight } from "lucide-react";
+import { differenceInCalendarDays, format, parseISO } from "date-fns";
 import { TaskStatus } from "@repo/shared";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import type { CurrentUser } from "@/lib/auth";
 import { getAllProjectTasks, type Project, type Task } from "@/lib/planner-types";
+import { useClientToday } from "@/hooks/useClientToday";
+import { cn } from "../view-common";
 import { ProjectMilestones } from "./ProjectMilestones";
 import { ProjectMembers } from "./ProjectMembers";
 
@@ -57,28 +60,38 @@ export function getTeamMembers(project: Project, currentUser?: CurrentUser | nul
   return currentUser?.name ?? "Unassigned";
 }
 
+type ScheduledTask = Task & { dueDate: string };
+
+function isOpenScheduledTask(task: Task): task is ScheduledTask {
+  return (
+    Boolean(task.dueDate) &&
+    task.status !== TaskStatus.Completed &&
+    task.status !== TaskStatus.Cancelled
+  );
+}
+
+function getProjectDeadlines(tasks: Task[], today: string | null) {
+  if (!today) return { overdueTasks: [], nextDueTask: undefined };
+  const scheduled = tasks
+    .filter(isOpenScheduledTask)
+    .sort((left, right) => left.dueDate.localeCompare(right.dueDate));
+  return {
+    overdueTasks: scheduled.filter(({ dueDate }) => dueDate < today),
+    nextDueTask: scheduled.find(({ dueDate }) => dueDate >= today),
+  };
+}
+
 export function ProjectOverview({
   project,
   onTasks,
+  onNavigateToTask,
   currentUser,
 }: {
   project: Project;
   onTasks: () => void;
+  onNavigateToTask: (taskId: string) => void;
   currentUser?: CurrentUser | null;
 }) {
-  const allTasks = getAllProjectTasks(project);
-  const completed = allTasks.filter((task) => task.status === TaskStatus.Completed).length;
-  const today = new Date().toISOString().slice(0, 10);
-  const overdueTasks = allTasks.filter(
-    (task) => task.status !== TaskStatus.Completed && task.dueDate && task.dueDate < today,
-  );
-  const activeTasks = allTasks.filter((task) => task.status === TaskStatus.InProgress).length;
-  const nextDueTask = allTasks
-    .filter((task) => task.status !== TaskStatus.Completed && task.dueDate && task.dueDate >= today)
-    .sort((left, right) => (left.dueDate ?? "").localeCompare(right.dueDate ?? ""))
-    .at(0);
-  const healthLabel = overdueTasks.length > 0 ? "Needs attention" : "Making good progress";
-
   const phaseStartDates = project.phases
     .map((phase) => phase.startDate)
     .filter((date): date is string => Boolean(date))
@@ -97,47 +110,8 @@ export function ProjectOverview({
 
   return (
     <div className="grid gap-5 md:grid-cols-[1.3fr_1fr]">
-      <div className="rounded-lg border border-[#e2e4ec] bg-white p-5">
-        <div className="flex items-center justify-between">
-          <div>
-            <p className="text-xs text-[#77788a]">Project health</p>
-            <p className="mt-1 text-xl font-semibold">{healthLabel}</p>
-          </div>
-          <Target className="text-[#7663c8]" />
-        </div>
-        <Progress value={project.progress} className="mt-6 h-2" />
-        <div className="mt-3 flex justify-between text-xs text-[#77788a]">
-          <span>{completed} tasks complete</span>
-          <span>{project.progress}%</span>
-        </div>
-        <div className="mt-6 grid grid-cols-2 gap-4 border-t border-[#e2e4ec] pt-4 sm:grid-cols-4">
-          <HealthMetric
-            icon={<AlertTriangle className="size-4" />}
-            label="Overdue"
-            value={String(overdueTasks.length)}
-            tone={overdueTasks.length > 0 ? "warning" : "default"}
-          />
-          <HealthMetric
-            icon={<CircleDot className="size-4" />}
-            label="In progress"
-            value={String(activeTasks)}
-          />
-          <HealthMetric
-            icon={<Target className="size-4" />}
-            label="Remaining"
-            value={String(allTasks.length - completed)}
-          />
-          <HealthMetric
-            icon={<CalendarClock className="size-4" />}
-            label="Next due"
-            value={nextDueTask?.dueDate ? formatProjectDate(nextDueTask.dueDate) : "None"}
-          />
-        </div>
-        <Button variant="outline" className="mt-6" onClick={onTasks}>
-          View tasks <ArrowRight />
-        </Button>
-      </div>
-      <div className="rounded-lg border border-[#e2e4ec] bg-white p-5">
+      <ProjectHealth project={project} onTasks={onTasks} onNavigateToTask={onNavigateToTask} />
+      <div className="self-start rounded-lg border border-[#e2e4ec] bg-white p-5">
         <p className="text-sm font-semibold">Project details</p>
         <div className="mt-4 space-y-3 text-sm">
           <div className="flex justify-between">
@@ -162,28 +136,166 @@ export function ProjectOverview({
   );
 }
 
+function ProjectHealth({
+  project,
+  onTasks,
+  onNavigateToTask,
+}: {
+  project: Project;
+  onTasks: () => void;
+  onNavigateToTask: (taskId: string) => void;
+}) {
+  const tasks = getAllProjectTasks(project).filter((task) => task.status !== TaskStatus.Cancelled);
+  const completed = tasks.filter((task) => task.status === TaskStatus.Completed).length;
+  const active = tasks.filter((task) => task.status === TaskStatus.InProgress).length;
+  const today = useClientToday();
+  const { overdueTasks, nextDueTask } = getProjectDeadlines(tasks, today);
+  const needsAttention = overdueTasks.length > 0;
+
+  return (
+    <section
+      aria-labelledby="project-health-heading"
+      className="flex min-w-0 flex-col rounded-2xl border border-border bg-card p-5 sm:min-h-[32rem] sm:p-7"
+    >
+      <div className="flex min-h-6 flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
+        <h2 id="project-health-heading" className="text-sm font-medium text-muted-foreground">
+          Project health
+        </h2>
+        {today && <ProjectHealthStatus needsAttention={needsAttention} />}
+      </div>
+
+      <Progress
+        value={project.progress}
+        aria-label="Task completion"
+        className="mt-3.5 [&_[data-slot=progress-track]]:h-1.5 [&_[data-slot=progress-indicator]]:rounded-full"
+      />
+      <div className="mt-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-sm text-muted-foreground">
+        <span>
+          {completed} of {tasks.length} tasks done
+        </span>
+        {nextDueTask && (
+          <span>
+            Next due{" "}
+            <time dateTime={nextDueTask.dueDate}>
+              {format(parseISO(nextDueTask.dueDate), "d MMM")}
+            </time>
+          </span>
+        )}
+      </div>
+
+      <dl className="mt-6 grid max-w-72 grid-cols-3 gap-3 sm:mt-7">
+        <HealthMetric
+          label="Overdue"
+          value={today ? String(overdueTasks.length) : "—"}
+          warning={needsAttention}
+        />
+        <HealthMetric label="In progress" value={String(active)} />
+        <HealthMetric label="Remaining" value={String(tasks.length - completed)} />
+      </dl>
+
+      {today && (
+        <OverdueTaskList tasks={overdueTasks} today={today} onNavigateToTask={onNavigateToTask} />
+      )}
+
+      <div className="mt-auto pt-6">
+        <Button variant="link" size="xl" className="-ml-2 px-2" onClick={onTasks}>
+          View all tasks <ArrowRight aria-hidden="true" className="size-3.5" />
+        </Button>
+      </div>
+    </section>
+  );
+}
+
+function ProjectHealthStatus({ needsAttention }: { needsAttention: boolean }) {
+  return (
+    <span
+      className={cn(
+        "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium leading-none",
+        needsAttention
+          ? "bg-amber-100/75 text-amber-900 dark:bg-amber-900/40 dark:text-amber-200"
+          : "bg-emerald-100/75 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-200",
+      )}
+    >
+      <span
+        aria-hidden="true"
+        className={cn("size-1.5 rounded-full", needsAttention ? "bg-amber-600" : "bg-emerald-600")}
+      />
+      {needsAttention ? "Needs attention" : "On track"}
+    </span>
+  );
+}
+
+function OverdueTaskList({
+  tasks,
+  today,
+  onNavigateToTask,
+}: {
+  tasks: ScheduledTask[];
+  today: string;
+  onNavigateToTask: (taskId: string) => void;
+}) {
+  const referenceDate = parseISO(today);
+
+  return (
+    <div className="mt-6 sm:mt-7">
+      <h3 className="text-sm font-semibold">Overdue</h3>
+      {tasks.length === 0 ? (
+        <p className="mt-2 text-sm text-muted-foreground">No overdue tasks.</p>
+      ) : (
+        <ul className="mt-2 divide-y divide-border border-t border-border">
+          {tasks.map((task) => (
+            <li key={task.id}>
+              <button
+                type="button"
+                onClick={() => {
+                  onNavigateToTask(task.id);
+                }}
+                className="group grid min-h-12 w-full grid-cols-[minmax(0,1fr)_auto] items-baseline gap-3 rounded-sm py-3 text-left text-sm hover:bg-accent/50 focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-ring"
+              >
+                <span className="min-w-0 wrap-break-word group-hover:text-primary">
+                  {task.name}
+                </span>
+                <time
+                  dateTime={task.dueDate}
+                  title={formatProjectDate(task.dueDate)}
+                  className="text-right text-xs whitespace-nowrap text-destructive tabular-nums"
+                >
+                  {formatDaysLate(referenceDate, task.dueDate)}
+                </time>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function formatDaysLate(today: Date, dueDate: string) {
+  const days = differenceInCalendarDays(today, parseISO(dueDate));
+  return days === 1 ? "1 day late" : `${String(days)} days late`;
+}
+
 function HealthMetric({
-  icon,
   label,
   value,
-  tone = "default",
+  warning,
 }: {
-  icon: React.ReactNode;
   label: string;
   value: string;
-  tone?: "default" | "warning";
+  warning?: boolean;
 }) {
   return (
-    <div className="min-w-0">
-      <div className="flex items-center gap-1.5 text-xs text-[#77788a]">
-        {icon}
-        <span className="truncate">{label}</span>
-      </div>
-      <p
-        className={`mt-1 truncate text-sm font-semibold ${tone === "warning" ? "text-amber-700" : "text-[#262638]"}`}
+    <div className="flex min-w-0 flex-col gap-1">
+      <dt className="order-2 text-xs text-muted-foreground sm:text-sm">{label}</dt>
+      <dd
+        className={cn(
+          "order-1 text-3xl leading-none font-semibold tracking-tight tabular-nums sm:text-[34px]",
+          warning && "text-destructive",
+        )}
       >
         {value}
-      </p>
+      </dd>
     </div>
   );
 }

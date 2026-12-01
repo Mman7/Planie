@@ -10,7 +10,7 @@ import {
   type Milestone,
 } from "@/lib/milestones";
 import { ConfirmDialog } from "./phase-group";
-import { useMilestones } from "./useMilestones";
+import { useMilestones } from "@/hooks/project/useMilestones";
 
 interface FormProps {
   item: Milestone | null;

@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { LogOut } from "lucide-react";
 import { signOut } from "@/lib/auth";
-import { usePlannerLayout } from "../../planner-layout";
+import { usePlannerLayout } from "@/hooks/planner/usePlannerLayout";
 import type { SettingsSection } from "@/lib/settings";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";

@@ -328,5 +328,11 @@ describe("Task Dependencies & Blocked State", () => {
 
     expect(calculateTaskDueDate("2026-11-27", 8 * 60, config)).toBe("2026-11-30");
     expect(calculateTaskDueDate("2026-11-30", 7 * 60, config)).toBe("2026-11-30");
+    expect(calculateTaskDueDate("2026-11-28", 420 * 11, config)).toBe("2026-12-14");
+    expect(calculateTaskDueDate("2026-11-28", 0, config)).toBe("2026-11-28");
+    expect(() => calculateTaskDueDate("2026-11-28", 1, { ...config, workingDays: [] })).toThrow(
+      "working day",
+    );
+    expect(() => calculateTaskDueDate("9999-12-31", 420 * 20, config)).toThrow("out of range");
   });
 });

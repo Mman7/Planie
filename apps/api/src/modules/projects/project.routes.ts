@@ -1,6 +1,6 @@
 import { Hono } from "hono";
-import { bodyLimit } from "hono/body-limit";
 import type { AppEnv } from "../../config/env";
+import { limitRequestBody } from "../../middleware/request-policy";
 import {
   createProject,
   deleteProject,
@@ -24,16 +24,16 @@ projectRoutes.patch(PROJECT_PATH, updateProject);
 projectRoutes.delete(PROJECT_PATH, deleteProject);
 projectRoutes.post(
   `${PROJECT_PATH}/ai/transform`,
-  bodyLimit({ maxSize: 32_000 }),
+  limitRequestBody(32_000),
   generateProjectTransformation,
 );
 projectRoutes.post(
   `${PROJECT_PATH}/ai/transform/confirm`,
-  bodyLimit({ maxSize: 1_000 }),
+  limitRequestBody(1_000),
   confirmProjectTransformation,
 );
 projectRoutes.post(
   `${PROJECT_PATH}/ai/transform/reject`,
-  bodyLimit({ maxSize: 1_000 }),
+  limitRequestBody(1_000),
   rejectProjectTransformation,
 );

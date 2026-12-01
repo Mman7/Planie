@@ -2,6 +2,7 @@ import { z } from "zod";
 import { isProjectArchived, Priority, ProjectStatus, TaskStatus } from "@repo/shared";
 import type { Database } from "@repo/database";
 import {
+  AppError,
   ConfigurationError,
   ConflictError,
   ForbiddenError,
@@ -375,10 +376,19 @@ export function createProjectAiService(database: Database, provider: AIProvider)
       if (!record) throw new NotFoundError("PROJECT_NOT_FOUND", NOT_FOUND);
       assertTransformAllowed(record.project.status, record.project.accessRole);
       const original = contextFrom(record);
+      const prompt = transformationPrompt(record, original, instruction);
+      if (new TextEncoder().encode(prompt).byteLength > 64 * 1024) {
+        throw new AppError(
+          "AI_PROJECT_TOO_LARGE",
+          "This project is too large for a whole-project AI transformation. Edit the plan manually or use a focused Assistant request.",
+          413,
+        );
+      }
       const result = await provider
         .generateStructuredOutput({
-          prompt: transformationPrompt(record, original, instruction),
+          prompt,
           schema: transformedProjectGeminiSchema,
+          maxOutputTokens: 16_384,
           parse: (value) => transformedProjectSchema.parse(value).project,
         })
         .catch(mapAiProviderError);

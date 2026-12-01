@@ -41,8 +41,11 @@ function workingMinutes(config: WorkingTimeConfig): number {
   const start = parseTime(config.startTime);
   const end = parseTime(config.endTime);
   if (start >= end) throw new RangeError("Working time must end after it starts");
-  if (config.workingDays.some((day) => !Number.isInteger(day) || day < 0 || day > 6)) {
-    throw new RangeError("Working days must use values from 0 to 6");
+  if (
+    config.workingDays.length === 0 ||
+    config.workingDays.some((day) => !Number.isInteger(day) || day < 0 || day > 6)
+  ) {
+    throw new RangeError("Select at least one working day from 0 to 6");
   }
   if (!config.breakEnabled) return end - start;
   if (!config.breakStart || !config.breakEnd) {
@@ -70,14 +73,19 @@ export function calculateTaskDueDate(
   if (minutesPerDay <= 0) throw new RangeError("Working time must contain working minutes");
   const workingDays = new Set(config.workingDays);
   const date = dateFromString(startDate);
-  let remaining = estimatedMinutes;
+  const daysNeeded = Math.max(1, Math.ceil(estimatedMinutes / minutesPerDay));
+  const wholeWeeks = Math.floor((daysNeeded - 1) / workingDays.size);
+  const advance = date.getUTCDate() + wholeWeeks * 7;
+  date.setUTCDate(advance);
+  if (!(date.getTime() <= Date.UTC(9999, 11, 31))) throw new RangeError("Due date is out of range");
+  let remainingDays = daysNeeded - wholeWeeks * workingDays.size;
 
-  while (remaining > 0) {
+  for (let day = 0; day < 7; day += 1) {
     if (workingDays.has(date.getUTCDay())) {
-      remaining -= minutesPerDay;
-      if (remaining <= 0) return dateToString(date);
+      remainingDays -= 1;
+      if (remainingDays === 0 && date.getUTCFullYear() <= 9999) return dateToString(date);
     }
     moveToNextDay(date);
   }
-  return dateToString(date);
+  throw new RangeError("Due date is out of range");
 }

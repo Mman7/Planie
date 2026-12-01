@@ -1,4 +1,5 @@
 import { TaskStatus } from "@repo/shared";
+import { DependencyCycleError, topologicalSortTaskIds } from "@repo/scheduling-engine";
 import { ConflictError } from "../../../lib/errors";
 import type { TransformedProject } from "../schemas/project-ai.schema";
 import type { AIProjectContext } from "./project-context.service";
@@ -42,6 +43,11 @@ function validatePhases(
   assertUniqueIds(refs, "INVALID_PHASE_REF", "Every new phase must have a unique reference");
   for (const phase of proposed) {
     assertDates(phase.startDate, phase.dueDate, "Phase");
+    assert(
+      Boolean(phase.id ?? phase.ref),
+      "INVALID_PHASE_REF",
+      "New phases need a proposal reference",
+    );
     const old = phase.id ? existing.get(phase.id) : undefined;
     if (phase.id) assert(Boolean(old), "INVALID_PHASE_ID", "Phase does not belong to this project");
   }
@@ -68,11 +74,6 @@ function validateTaskRelationships(
   );
   assert(!(task.phaseId && task.phaseRef), "INVALID_PHASE", "Task can reference only one phase");
   assertDates(task.startDate, task.dueDate, "Task");
-  assert(
-    task.startDate !== null && task.dueDate !== null,
-    "TASK_DATE_REQUIRED",
-    "Every task must have a start date and due date",
-  );
   const old = task.id ? existing.get(task.id) : undefined;
   if (task.id) assert(Boolean(old), "INVALID_TASK_ID", "Task does not belong to this project");
   if (old) validateExistingTask(task, old);
@@ -96,21 +97,17 @@ function validateExistingTask(task: TaskProposal, old: AIProjectContext["tasks"]
 }
 
 function assertAcyclicDependencies(edges: Map<string, string[]>): void {
-  const visiting = new Set<string>();
-  const visited = new Set<string>();
-  function visit(id: string): void {
-    assert(
-      !visiting.has(id),
-      "CIRCULAR_DEPENDENCY",
-      "Proposal contains circular task dependencies",
+  try {
+    topologicalSortTaskIds(
+      [...edges.keys()],
+      [...edges].flatMap(([taskId, dependencies]) =>
+        dependencies.map((dependsOnTaskId) => ({ taskId, dependsOnTaskId })),
+      ),
     );
-    if (visited.has(id)) return;
-    visiting.add(id);
-    for (const dependency of edges.get(id) ?? []) visit(dependency);
-    visiting.delete(id);
-    visited.add(id);
+  } catch (error) {
+    if (!(error instanceof DependencyCycleError)) throw error;
+    throw new ConflictError("CIRCULAR_DEPENDENCY", "Proposal contains circular task dependencies");
   }
-  for (const id of edges.keys()) visit(id);
 }
 
 export function validateTransformedProject(
@@ -122,6 +119,11 @@ export function validateTransformedProject(
     proposed.name === original.project.name,
     "PROJECT_NAME_IMMUTABLE",
     "The project name cannot be changed by AI",
+  );
+  assertDates(
+    proposed.startDate === undefined ? original.project.startDate : proposed.startDate,
+    proposed.dueDate === undefined ? original.project.dueDate : proposed.dueDate,
+    "Project",
   );
   const oldPhases = new Map(original.phases.map((phase) => [phase.id, phase]));
   const oldTasks = new Map(original.tasks.map((task) => [task.id, task]));
@@ -146,7 +148,17 @@ export function validateTransformedProject(
   const newTasks = proposed.tasks.filter((task) => task.id === null);
   const taskRefs = newTasks.map((task) => task.ref).filter((ref): ref is string => ref !== null);
   assertUniqueIds(taskRefs, "INVALID_TASK_REF", "Every new task must have a unique reference");
-  const taskKeys = new Set([...oldTasks.keys(), ...taskRefs]);
+  assert(
+    taskRefs.every((ref) => !oldTasks.has(ref)),
+    "INVALID_TASK_REF",
+    "New task references cannot reuse existing task IDs",
+  );
+  const taskKeys = new Set(
+    proposed.tasks.flatMap(({ id, ref }) => {
+      const key = id ?? ref;
+      return key === null ? [] : [key];
+    }),
+  );
   const edges = new Map<string, string[]>();
   for (const task of proposed.tasks) {
     const key = validateTaskRelationships(task, validPhases, taskKeys, oldTasks);

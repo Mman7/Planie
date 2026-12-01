@@ -13,6 +13,7 @@ const createAiPlaygroundService = vi.hoisted(() => vi.fn(() => ({ generate })));
 vi.mock("../../auth/auth.session", () => ({ requireUserId }));
 vi.mock("../providers/gemini/gemini.provider", () => ({ createGeminiProvider }));
 vi.mock("../services/ai-playground.service", () => ({ createAiPlaygroundService }));
+vi.mock("../ai-inference-limit", () => ({ requireInferenceBudget: vi.fn() }));
 
 import { generatePlaygroundText } from "../controllers/ai-playground.controller";
 

@@ -12,7 +12,11 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   return (
     <AuthGate>
-      <PlannerLayout>{children}</PlannerLayout>
+      {(user, version) => (
+        <PlannerLayout key={version} account={user}>
+          {children}
+        </PlannerLayout>
+      )}
     </AuthGate>
   );
 }

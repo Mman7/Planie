@@ -91,11 +91,30 @@ export function ProjectView({
     setCreateTaskContext({ open: true, phaseId, status });
   };
 
+  const navigateToTask = (taskId: string) => {
+    setSelectedTaskId(null);
+    setHighlightedTaskId(taskId);
+    setHighlightRequest((request) => request + 1);
+    setBoardFilters(DEFAULT_BOARD_FILTERS);
+    onTabChange("kanban");
+  };
+
   if (project.archived || project.accessRole === "VIEWER")
-    return <ArchivedProjectView key={project.id} project={project} onRefresh={onRefresh} />;
+    return (
+      <ArchivedProjectView
+        key={project.id}
+        project={project}
+        onRefresh={onRefresh}
+        boardTaskId={requestedTaskId}
+        currentUser={currentUser}
+      />
+    );
   const activeTab = project.accessRole === "EDITOR" && tab === "settings" ? "tasks" : tab;
   return (
-    <div className="min-w-0">
+    <div
+      data-project-board={activeTab === "kanban" ? "" : undefined}
+      className="min-w-0 data-project-board:flex data-project-board:min-h-0 data-project-board:flex-1 data-project-board:flex-col"
+    >
       <ProjectHeader
         project={project}
         onAssistant={onAssistant}
@@ -105,7 +124,7 @@ export function ProjectView({
           openCreateTask(null);
         }}
       />
-      <div className="mb-4 flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-border pb-1">
+      <div className="mb-4 flex min-w-0 shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-border pb-1">
         <ProjectNavigation
           tab={activeTab}
           canManageProject={project.accessRole === "OWNER"}
@@ -134,6 +153,7 @@ export function ProjectView({
         onTabChange={onTabChange}
         highlightedTaskId={highlightedTaskId}
         highlightRequest={highlightRequest}
+        onNavigateToTask={navigateToTask}
         onUpdateProject={onUpdateProject}
         onDeleteProject={onDeleteProject}
         onToggleTask={onToggleTask}
@@ -169,12 +189,7 @@ export function ProjectView({
         onCloseTaskDetails={() => {
           setSelectedTaskId(null);
         }}
-        onNavigateToTask={(taskId) => {
-          setSelectedTaskId(null);
-          setHighlightedTaskId(taskId);
-          setHighlightRequest((request) => request + 1);
-          onTabChange("kanban");
-        }}
+        onNavigateToTask={navigateToTask}
         onAddTask={onAddTask}
         onUpdateTask={onUpdateTask}
         onAddDependency={onAddDependency}
@@ -196,6 +211,7 @@ function ProjectTabBody({
   onTabChange,
   highlightedTaskId,
   highlightRequest,
+  onNavigateToTask,
   onUpdateProject,
   onDeleteProject,
   onToggleTask,
@@ -218,6 +234,7 @@ function ProjectTabBody({
   onTabChange: (tab: ProjectTab) => void;
   highlightedTaskId: string | null;
   highlightRequest: number;
+  onNavigateToTask: (taskId: string) => void;
   onUpdateProject: (name: string, description: string, dueDate: string | null) => Promise<void>;
   onDeleteProject: () => Promise<void>;
   onToggleTask: (task: Task) => Promise<void>;
@@ -234,6 +251,7 @@ function ProjectTabBody({
       <ProjectOverview
         project={project}
         currentUser={currentUser}
+        onNavigateToTask={onNavigateToTask}
         onTasks={() => {
           onTabChange("tasks");
         }}

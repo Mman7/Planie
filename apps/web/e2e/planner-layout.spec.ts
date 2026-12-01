@@ -70,7 +70,8 @@ function projectRequest(
   });
 }
 
-type MockTask = Omit<typeof TASK, "phaseId" | "dueDate"> & {
+type MockTask = Omit<typeof TASK, "phaseId" | "startDate" | "dueDate"> & {
+  startDate: string | null;
   phaseId: string | null;
   dueDate: string | null;
 };
@@ -89,11 +90,13 @@ function mockPlanner(
   userId = () => "demo",
   fixtures: {
     tasks?: MockTask[];
+    phases?: () => (typeof PHASE)[];
     dependencies?: { taskId: string; dependsOnTaskId: string }[];
   } = {},
 ) {
   const tasks = new Map((fixtures.tasks ?? [TASK]).map((task) => [task.id, task]));
   const dependencies = fixtures.dependencies ?? [];
+  const getPhases = fixtures.phases ?? (() => [PHASE]);
   return page.route("http://localhost:8787/api/**", async (route) => {
     const request = route.request();
     const { pathname, searchParams } = new URL(request.url());
@@ -106,9 +109,15 @@ function mockPlanner(
     if (pathname === "/api/projects") return projectRequest(route, projects, searchParams);
     if (pathname === "/api/inbox/refresh")
       return respond(route, { checkedAt: new Date().toISOString() });
-    if (pathname === "/api/projects/planner/phases") return respond(route, [PHASE]);
-    if (pathname === "/api/projects/planner/dependencies") return respond(route, dependencies);
-    if (pathname === "/api/projects/planner/tasks") return respond(route, [...tasks.values()]);
+    if (pathname === "/api/projects/planner/plan") {
+      return respond(route, {
+        phases: getPhases(),
+        tasks: [...tasks.values()],
+        dependencies,
+      });
+    }
+    if (pathname.endsWith("/plan"))
+      return respond(route, { phases: [], tasks: [], dependencies: [] });
     if (pathname.startsWith("/api/projects/planner/tasks/") && request.method() === "PATCH") {
       return updateMockTask(route, tasks, pathname);
     }
@@ -168,6 +177,145 @@ test("remembers the last accessible project per account and honors direct links"
   ).toBeVisible();
 });
 
+test("loads the plan once per project and retries a failed plan read from the dashboard", async ({
+  page,
+}) => {
+  await mockPlanner(page, [WORKSPACE_PROJECT, { ...SEED, id: "second", name: "Second project" }]);
+  const planReads: string[] = [];
+  let fail = true;
+  await page.route("**/api/projects/*/plan", (route) => {
+    const pathname = new URL(route.request().url()).pathname;
+    planReads.push(pathname);
+    return fail && pathname.includes("planner") ? respond(route, null, 503) : route.fallback();
+  });
+  const legacyReads: string[] = [];
+  page.on("request", (request) => {
+    if (/\/api\/projects\/[^/]+\/(?:phases|tasks|dependencies)$/.test(request.url()))
+      legacyReads.push(request.url());
+  });
+  await page.goto("/");
+  await expect(
+    page.getByRole("alert").filter({ hasText: "Could not load projects." }),
+  ).toBeVisible();
+  fail = false;
+  planReads.length = 0;
+  await page.getByRole("button", { name: "Retry" }).click();
+  await expect(page.getByRole("link", { name: "Second project", exact: false })).toBeVisible();
+  expect(planReads.sort()).toEqual(["/api/projects/planner/plan", "/api/projects/second/plan"]);
+  expect(legacyReads).toEqual([]);
+});
+
+test("returns to sign-in when a protected request reports an expired session", async ({ page }) => {
+  await mockPlanner(page, [WORKSPACE_PROJECT]);
+  await page.route("**/api/inbox/activity", (route) => respond(route, null, 401));
+  await page.goto("/");
+  await expect(page).toHaveURL(/\/login$/);
+  await expect(page.getByRole("heading", { name: "Welcome back" })).toBeVisible();
+});
+
+async function mockInitialAiPlan(page: Page) {
+  await mockPlanner(page, []);
+  await page.route("**/api/projects/created-1/ai/transform", (route) => {
+    if (route.request().method() === "OPTIONS") return respond(route, null, 204);
+    return respond(route, {
+      proposalId: "fixture-proposal",
+      expiresAt: "2026-12-01T00:00:00Z",
+      proposedProject: { project: { phases: [], tasks: [{ title: "Test the result" }] } },
+      changes: { added: [{ type: "task", title: "Test the result" }], updated: [], removed: [] },
+      fieldChanges: [],
+    });
+  });
+}
+
+test("requires explicit confirmation before applying an initial AI plan without milestones", async ({
+  page,
+}) => {
+  await mockInitialAiPlan(page);
+  let confirmations = 0;
+  await page.route("**/api/projects/created-1/ai/transform/confirm", (route) => {
+    if (route.request().method() === "OPTIONS") return respond(route, null, 204);
+    confirmations += 1;
+    return respond(route, {});
+  });
+  await page.goto("/create");
+  await page.getByLabel("What are you planning to build? (optional)").fill("Prepare a local audit");
+  await page.getByRole("textbox", { name: "Project name (optional)" }).fill("AI draft");
+  await page.getByRole("button", { name: "Create with AI" }).click();
+  await expect(page.getByRole("heading", { name: "Review the AI plan" })).toBeVisible();
+  await expect(page.getByText("Task: Test the result")).toBeVisible();
+  expect(confirmations).toBe(0);
+  await page.getByRole("button", { name: "Apply plan" }).click();
+  await expect(page).toHaveURL(/\/project\?id=created-1$/);
+  expect(confirmations).toBe(1);
+});
+
+test("rejecting an AI plan opens the blank project and lets the user create another project", async ({
+  page,
+}) => {
+  await mockInitialAiPlan(page);
+  await page.route("**/api/projects/created-1/ai/transform/reject", (route) =>
+    route.request().method() === "OPTIONS"
+      ? respond(route, null, 204)
+      : respond(route, { rejected: true }),
+  );
+  await page.goto("/create");
+  await page.getByLabel("What are you planning to build? (optional)").fill("Prepare a local audit");
+  const name = page.getByRole("textbox", { name: "Project name (optional)" });
+  await name.fill("First draft");
+  await page.getByRole("button", { name: "Create with AI" }).click();
+  await page.getByRole("button", { name: "Reject plan" }).click();
+  await expect(page).toHaveURL(/\/project\?id=created-1$/);
+  await expect(page.getByRole("heading", { name: "First draft", exact: true })).toBeVisible();
+  await expect(page.getByText("Test the result")).toBeHidden();
+  await expect(
+    page.getByText("No unassigned tasks. Tasks without a phase appear here."),
+  ).toBeVisible();
+
+  await page.getByRole("link", { name: "Back to My Projects" }).click();
+  await page.getByRole("main").getByText("Create project", { exact: true }).click();
+  await expect(name).toHaveValue("");
+  await name.fill("Second project");
+  await page.getByRole("button", { name: "Create project without AI" }).click();
+  await expect(page).toHaveURL(/\/project\?id=created-2$/);
+  await expect(page.getByRole("heading", { name: "Second project", exact: true })).toBeVisible();
+});
+
+test("shows a timeline save error without writing an unchanged undated field", async ({ page }) => {
+  const deadlineOnly = {
+    ...TASK,
+    id: "deadline",
+    title: "Deadline only",
+    startDate: null,
+    position: 1,
+  };
+  await mockPlanner(page, [WORKSPACE_PROJECT], undefined, { tasks: [TASK, deadlineOnly] });
+  const writes: string[] = [];
+  await page.route("**/api/projects/planner/tasks/*", (route) => {
+    if (route.request().method() === "OPTIONS") return respond(route, null, 204);
+    writes.push(new URL(route.request().url()).pathname);
+    return respond(route, null, 503);
+  });
+  await page.goto("/project?id=planner");
+  await page.getByRole("button", { name: "Timeline", exact: true }).click();
+  await page.getByRole("button", { name: "Fit", exact: true }).click();
+  const bar = page.locator('.gantt-task-bar[data-task-id="wireframes"]');
+  await bar.scrollIntoViewIfNeeded();
+  const bounds = await bar.boundingBox();
+  if (!bounds) throw new Error("Timeline bar was not rendered");
+  const x = bounds.x + bounds.width / 2;
+  const y = bounds.y + bounds.height / 2;
+  const distance = Math.max(70, bounds.width * 0.8);
+  const direction = x + distance < (page.viewportSize()?.width ?? 0) ? 1 : -1;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + direction * distance, y, { steps: 8 });
+  await page.mouse.up();
+  await expect(
+    page.getByRole("alert").filter({ hasText: "Some dates could not be saved." }),
+  ).toBeVisible();
+  expect(writes).toEqual(["/api/projects/planner/tasks/wireframes"]);
+});
+
 async function navigateFromSidebar(page: Page, isMobile: boolean, name: string) {
   if (isMobile) await page.getByRole("button", { name: "Open navigation" }).click();
   await page.getByRole("button", { name, exact: true }).click();
@@ -221,6 +369,108 @@ test("the dashboard shell renders before dates resolve and reload uses the brows
     });
 });
 
+test("an upcoming task opens its board and scrolls to a one-second highlight", async ({ page }) => {
+  const reviewTask = { ...TASK, status: "IN_REVIEW", position: 10 };
+  const precedingTasks = Array.from({ length: 10 }, (_, position) => ({
+    ...reviewTask,
+    id: `review-${String(position)}`,
+    title: `Review task ${String(position)}`,
+    dueDate: null,
+    position,
+  }));
+  await mockPlanner(page, [WORKSPACE_PROJECT], undefined, {
+    tasks: [...precedingTasks, reviewTask],
+  });
+  await page.clock.setFixedTime(new Date("2026-12-10T12:00:00Z"));
+  await page.goto("/");
+  const link = page.getByRole("link", { name: /Wireframes/ });
+  await expect(link).toBeVisible();
+  await link.click();
+  await expect(page).toHaveURL(/\/project\?id=planner&task=wireframes$/);
+  await expect(page.getByRole("button", { name: "Board", exact: true })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  const card = page
+    .getByRole("group", { name: "In review" })
+    .getByRole("article")
+    .filter({ hasText: "Wireframes" });
+  await expect(card).toHaveAttribute("data-highlighted", "true");
+  await expect(card).toBeInViewport({ ratio: 0.8 });
+  await expect(card).not.toHaveAttribute("data-highlighted", "true", { timeout: 2000 });
+});
+
+test("a viewer can follow an upcoming task to a read-only board", async ({ page }) => {
+  await mockPlanner(page, [{ ...WORKSPACE_PROJECT, accessRole: "VIEWER" }]);
+  await page.clock.setFixedTime(new Date("2026-12-10T12:00:00Z"));
+  await page.goto("/");
+  await page.getByRole("link", { name: /Wireframes/ }).click();
+  const board = page.getByRole("region", { name: "Website redesign task board" });
+  await expect(board.getByRole("heading", { name: "Wireframes", exact: true })).toBeInViewport();
+  await expect(board.getByRole("button", { name: /^(Add task|Drag)/ })).toHaveCount(0);
+  await expect(page.getByText("Viewer · Read only")).toBeVisible();
+});
+
+test("project health lists overdue tasks and highlights the selected task on the board", async ({
+  page,
+}, testInfo) => {
+  await mockPlanner(page, [WORKSPACE_PROJECT], undefined, {
+    tasks: [
+      { ...TASK, id: "today", title: "Due today", dueDate: "2026-12-10" },
+      { ...TASK, id: "missed", title: "Missed review", dueDate: "2026-12-09" },
+      { ...TASK, id: "done", title: "Finished review", dueDate: "2026-12-08", status: "COMPLETED" },
+      {
+        ...TASK,
+        id: "cancelled",
+        title: "Cancelled review",
+        dueDate: "2026-12-08",
+        status: "CANCELLED",
+      },
+      { ...TASK, id: "older", title: "Earlier review", dueDate: "2026-12-07" },
+      { ...TASK, id: "undated", title: "Undated review", dueDate: null },
+    ],
+  });
+  await page.clock.setFixedTime(new Date("2026-12-10T12:00:00Z"));
+  await page.goto("/project?id=planner");
+  const boardTab = page.getByRole("button", { name: "Board", exact: true });
+  const overviewTab = page.getByRole("button", { name: "Overview", exact: true });
+  const search = page.getByRole("textbox", { name: "Search tasks" });
+  await boardTab.click();
+  await search.fill("no matching tasks");
+  await overviewTab.click();
+  const health = page.getByRole("region", { name: "Project health" });
+  await expect(health.getByText("Needs attention")).toBeVisible();
+  await expect(health.getByRole("progressbar", { name: "Task completion" })).toBeVisible();
+  await expect(health.getByText("1 of 5 tasks done")).toBeVisible();
+  await expect(health.getByText("Next due 10 Dec")).toBeVisible();
+  await expect(health.getByRole("listitem")).toHaveText([
+    /Earlier review\s*3 days late/,
+    /Missed review\s*1 day late/,
+  ]);
+  if (process.env.PLANNER_CAPTURE)
+    await health.screenshot({
+      animations: "disabled",
+      path: testInfo.outputPath("project-health.png"),
+    });
+  const overdueTask = health.getByRole("button", { name: /Missed review/ });
+  const card = page.getByRole("article").filter({ hasText: "Missed review" });
+  await overdueTask.click();
+  await expect(boardTab).toHaveAttribute("aria-current", "page");
+  await expect(card).toHaveAttribute("data-highlighted", "true");
+  await expect(card).toBeInViewport();
+  await expect(search).toHaveValue("");
+  await expect(card).not.toHaveAttribute("data-highlighted", "true", { timeout: 2000 });
+  await overviewTab.click();
+  await overdueTask.click();
+  await expect(card).toHaveAttribute("data-highlighted", "true");
+  await overviewTab.click();
+  await health.getByRole("button", { name: "View all tasks" }).click();
+  await expect(page.getByRole("button", { name: "Tasks", exact: true })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+});
+
 test("creating six projects keeps all projects discoverable beyond the first API page", async ({
   page,
   isMobile,
@@ -269,7 +519,9 @@ test("the project board fits the page and keeps filters and project actions acce
   page,
   isMobile,
 }, testInfo) => {
-  await mockPlanner(page, [WORKSPACE_PROJECT]);
+  await mockPlanner(page, [WORKSPACE_PROJECT], undefined, {
+    phases: () => [{ ...PHASE, name: "Long phase name ".repeat(12) }],
+  });
   await page.clock.setFixedTime(new Date("2026-12-10T12:00:00Z"));
   await page.goto("/project?id=planner");
   const boardTab = page.getByRole("button", { name: "Board", exact: true });
@@ -303,6 +555,14 @@ test("the project board fits the page and keeps filters and project actions acce
   await search.fill("wire");
   const filter = page.getByRole("button", { name: /^Filter/ });
   await filter.click();
+  const main = page.locator("main");
+  await expect(main).toHaveCSS("overflow-x", "hidden");
+  expect(await main.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
+  await board.hover();
+  await page.mouse.wheel(700, 0);
+  await expect.poll(() => board.evaluate((element) => element.scrollLeft)).toBeGreaterThan(0);
+  expect(await main.evaluate((element) => element.scrollLeft)).toBe(0);
+  expect(await page.evaluate(() => window.scrollX)).toBe(0);
   await page.getByRole("combobox", { name: "Priority", exact: true }).selectOption("LOW");
   await expect(task).toHaveCount(0);
   const clearFilters = page.getByRole("button", { name: "Clear filters" });
@@ -324,6 +584,63 @@ test("the project board fits the page and keeps filters and project actions acce
   await page.getByRole("button", { name: "Project actions" }).click();
   await page.getByRole("menuitem", { name: "Transform with AI" }).click();
   await expect(page.getByRole("dialog", { name: "Transform this project" })).toBeVisible();
+});
+
+test("the sparkles icon opens and collapses the project Assistant", async ({ page }) => {
+  await mockPlanner(page, [WORKSPACE_PROJECT]);
+  await page.goto("/project?id=planner");
+  await expect(page.getByRole("heading", { name: WORKSPACE_PROJECT.name })).toBeVisible();
+  const open = page.getByRole("button", { name: "Open assistant", exact: true });
+  const collapse = page.getByRole("button", { name: "Collapse assistant", exact: true });
+  await open.click();
+  await expect(collapse).toHaveAttribute("aria-expanded", "true");
+  await expect(page.getByRole("textbox", { name: "Ask about your plan" })).toBeVisible();
+  await collapse.click();
+  await expect(collapse).toBeHidden();
+  await expect(open).toBeVisible();
+});
+
+test("a tall Board scrolls in both directions with the project header fixed", async ({ page }) => {
+  const tasks = Array.from({ length: 30 }, (_, position) => ({
+    ...TASK,
+    id: `board-task-${String(position)}`,
+    title: `Planning task ${String(position + 1)}`,
+    status: "TODO",
+    position,
+  }));
+  await mockPlanner(page, [WORKSPACE_PROJECT], undefined, { tasks });
+  await page.goto("/project?id=planner");
+  await page.getByRole("button", { name: "Board", exact: true }).click();
+  const heading = page.getByRole("heading", { name: WORKSPACE_PROJECT.name });
+  const board = page.getByRole("region", { name: "Task status columns" });
+  const main = page.locator("main");
+  const pagePositions = () =>
+    main.evaluate((element) => [
+      element.scrollTop,
+      element.scrollLeft,
+      window.scrollY,
+      window.scrollX,
+    ]);
+  const headerTop = await heading.evaluate((element) => element.getBoundingClientRect().top);
+  const documentOverflow = () =>
+    page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    );
+  await expect.poll(documentOverflow).toBe(0);
+
+  await board.hover({ position: { x: 50, y: 60 } });
+  await page.mouse.wheel(0, 700);
+  await expect.poll(() => board.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+  await expect.poll(pagePositions).toEqual([0, 0, 0, 0]);
+
+  await page.mouse.wheel(700, 0);
+  await expect.poll(() => board.evaluate((element) => element.scrollLeft)).toBeGreaterThan(0);
+  expect(await documentOverflow()).toBe(0);
+  expect(await pagePositions()).toEqual([0, 0, 0, 0]);
+  expect(await heading.evaluate((element) => element.getBoundingClientRect().top)).toBe(headerTop);
+  expect(
+    await board.evaluate((element) => element.getBoundingClientRect().bottom),
+  ).toBeLessThanOrEqual(await page.evaluate(() => window.innerHeight));
 });
 
 test("a task can be moved between board columns from the keyboard", async ({ page }) => {
@@ -353,6 +670,49 @@ test("a task can be moved between board columns from the keyboard", async ({ pag
   await page.reload();
   await page.getByRole("button", { name: "Board", exact: true }).click();
   await expect(movedTask).toBeAttached();
+});
+
+test("completed and cancelled board cards have distinct status treatments", async ({
+  page,
+}, testInfo) => {
+  await mockPlanner(page, [WORKSPACE_PROJECT], undefined, {
+    tasks: [
+      { ...TASK, id: "finished", title: "Approved wireframes", status: "COMPLETED" },
+      { ...TASK, id: "cancelled", title: "Retired wireframes", status: "CANCELLED" },
+    ],
+  });
+  await page.goto("/project?id=planner");
+  await page.getByRole("button", { name: "Board", exact: true }).click();
+  const completed = page
+    .getByRole("group", { name: "Completed", exact: true })
+    .getByRole("article");
+  const cancelled = page
+    .getByRole("group", { name: "Cancelled", exact: true })
+    .getByRole("article");
+  await expect(completed.getByText("Completed", { exact: true })).toBeVisible();
+  await expect(cancelled.getByText("Cancelled", { exact: true })).toBeVisible();
+  await expect(completed).toHaveCSS("border-top-style", "solid");
+  await expect(cancelled).toHaveCSS("border-top-style", "dashed");
+  await expect(completed.getByText("Approved wireframes")).toHaveCSS(
+    "text-decoration-line",
+    "none",
+  );
+  await expect(cancelled.getByText("Retired wireframes")).toHaveCSS(
+    "text-decoration-line",
+    "line-through",
+  );
+  if (process.env.PLANNER_CAPTURE) {
+    await completed.scrollIntoViewIfNeeded();
+    await completed.screenshot({
+      animations: "disabled",
+      path: testInfo.outputPath("completed-card.png"),
+    });
+    await cancelled.scrollIntoViewIfNeeded();
+    await cancelled.screenshot({
+      animations: "disabled",
+      path: testInfo.outputPath("cancelled-card.png"),
+    });
+  }
 });
 
 test("To do can show only unblocked tasks in ascending due date order", async ({
@@ -489,9 +849,11 @@ test("dragging expanded and collapsed phases preserves their size and saves the 
     title: "Build screens",
     phaseId: development.id,
   };
-  await mockPlanner(page, [WORKSPACE_PROJECT], undefined, { tasks: [TASK, implementation] });
   let phases = [PHASE, development];
-  await page.route("**/api/projects/planner/phases", (route) => respond(route, phases));
+  await mockPlanner(page, [WORKSPACE_PROJECT], undefined, {
+    tasks: [TASK, implementation],
+    phases: () => phases,
+  });
   await page.route("**/api/projects/planner/phases/reorder", (route) => {
     if (route.request().method() === "OPTIONS") return respond(route, null, 204);
     const { phaseIds } = route.request().postDataJSON() as { phaseIds: string[] };
@@ -611,15 +973,15 @@ test("a long conversation history leaves the Assistant composer in the viewport"
 }, testInfo) => {
   await mockPlanner(page, [WORKSPACE_PROJECT]);
   await page.route("**/api/assistant/conversations", (route) =>
-    respond(
-      route,
-      Array.from({ length: 36 }, (_, index) => ({
+    respond(route, {
+      items: Array.from({ length: 36 }, (_, index) => ({
         id: `conversation-${String(index)}`,
         projectId: null,
         title: `Conversation ${String(index + 1)} with a title that needs to fit the sidebar`,
         updatedAt: SEED.updatedAt,
       })),
-    ),
+      nextCursor: null,
+    }),
   );
   await page.goto("/assistant");
   if (isMobile) await page.getByRole("button", { name: "Conversation history" }).click();

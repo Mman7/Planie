@@ -4,6 +4,7 @@ import * as controller from "./planning.controller";
 export const planningRoutes = new Hono<AppEnv>();
 const PHASE_PATH = "/:projectId/phases";
 const TASK_PATH = "/:projectId/tasks";
+planningRoutes.get("/:projectId/plan", controller.getPlan);
 planningRoutes.get(PHASE_PATH, controller.listPhases);
 planningRoutes.post(PHASE_PATH, controller.createPhase);
 planningRoutes.patch(`${PHASE_PATH}/reorder`, controller.reorderPhases);

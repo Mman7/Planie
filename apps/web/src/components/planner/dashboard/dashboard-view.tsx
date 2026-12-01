@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { startTransition, useEffect, useState } from "react";
 import { Plus } from "lucide-react";
 import { format, parseISO } from "date-fns";
 import { TaskStatus } from "@repo/shared";
@@ -9,6 +8,7 @@ import { useSettingsStore } from "@/lib/settings";
 import { PageHeader, SectionTitle, cn } from "../view-common";
 import { ProjectList } from "../projects/ProjectList";
 import { RecentActivity } from "./RecentActivity";
+import { useClientToday } from "@/hooks/useClientToday";
 
 const RECENT_PROJECT_LIMIT = 5;
 
@@ -17,19 +17,20 @@ interface DashboardProps {
   projects: Project[];
   userName: string;
   loading: boolean;
+  activityEnabled: boolean;
 }
 
-export function DashboardView({ onCreate, projects, userName, loading }: DashboardProps) {
-  const [today, setToday] = useState<string | null>(null);
+export function DashboardView({
+  onCreate,
+  projects,
+  userName,
+  loading,
+  activityEnabled,
+}: DashboardProps) {
+  const today = useClientToday();
   const description = useSettingsStore(
     (state) => state.original?.workspace.description ?? "Pick up where you left off.",
   );
-
-  useEffect(() => {
-    startTransition(() => {
-      setToday(format(new Date(), "yyyy-MM-dd"));
-    });
-  }, []);
 
   return (
     <div className="mx-auto max-w-275">
@@ -57,7 +58,7 @@ export function DashboardView({ onCreate, projects, userName, loading }: Dashboa
       </section>
       <div className="grid gap-6 lg:grid-cols-[minmax(0,5fr)_minmax(0,3fr)]">
         <UpcomingTasks projects={projects} today={today} />
-        <RecentActivity />
+        <RecentActivity enabled={activityEnabled} />
       </div>
     </div>
   );

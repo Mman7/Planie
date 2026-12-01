@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   confirmProjectTransformation,
@@ -22,14 +22,20 @@ export function InitialPlanReview({
   onRejected,
 }: InitialPlanReviewProps) {
   const [busy, setBusy] = useState(false);
+  const saving = useRef(false);
+  const [applied, setApplied] = useState(false);
   const [error, setError] = useState("");
   async function decide(apply: boolean) {
-    if (busy) return;
+    if (saving.current) return;
+    saving.current = true;
     setBusy(true);
     setError("");
     try {
       if (apply) {
-        await confirmProjectTransformation(projectId, proposal.proposalId);
+        if (!applied) {
+          await confirmProjectTransformation(projectId, proposal.proposalId);
+          setApplied(true);
+        }
         await onApplied();
       } else {
         await rejectProjectTransformation(projectId, proposal.proposalId);
@@ -38,6 +44,7 @@ export function InitialPlanReview({
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Unable to resolve the plan");
     } finally {
+      saving.current = false;
       setBusy(false);
     }
   }
@@ -61,11 +68,11 @@ export function InitialPlanReview({
               void decide(true);
             }}
           >
-            Apply plan
+            {applied ? "Open project" : "Apply plan"}
           </Button>
           <Button
             variant="outline"
-            disabled={busy}
+            disabled={busy || applied}
             onClick={() => {
               void decide(false);
             }}

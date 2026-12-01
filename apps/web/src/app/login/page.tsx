@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ComponentProps } from "react";
+import { useRef, useState, type ComponentProps } from "react";
 import { useRouter } from "next/navigation";
 import { API_URL } from "@/lib/auth";
 
@@ -11,6 +11,16 @@ function afterLoginPath() {
   return next && /^\/invite\/[0-9a-f-]{36}$/i.test(next) ? next : "/";
 }
 
+async function authenticationError(response: Response) {
+  const payload = (await response.json().catch(() => null)) as {
+    message?: string;
+    error?: { message?: string };
+  } | null;
+  return (
+    payload?.message ?? payload?.error?.message ?? "Unable to authenticate with those details."
+  );
+}
+
 export default function LoginPage() {
   const router = useRouter();
   const [mode, setMode] = useState<"login" | "register">("login");
@@ -19,6 +29,7 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const pending = useRef(false);
   const submitLabel = getSubmitLabel(mode, submitting);
 
   function handleSubmit(event: FormSubmitEvent) {
@@ -27,31 +38,30 @@ export default function LoginPage() {
   }
 
   async function submit() {
+    if (pending.current) return;
+    pending.current = true;
     setError("");
     setSubmitting(true);
-
-    const endpoint = mode === "login" ? "sign-in/email" : "sign-up/email";
-    const body = mode === "login" ? { email, password } : { name, email, password };
-    const response = await fetch(`${API_URL}/api/auth/${endpoint}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      credentials: "include",
-      body: JSON.stringify(body),
-    });
-
-    if (!response.ok) {
-      const payload = (await response.json().catch(() => null)) as {
-        message?: string;
-        error?: { message?: string };
-      } | null;
-      setError(
-        payload?.message ?? payload?.error?.message ?? "Unable to authenticate with those details.",
-      );
+    try {
+      const endpoint = mode === "login" ? "sign-in/email" : "sign-up/email";
+      const body = mode === "login" ? { email, password } : { name, email, password };
+      const response = await fetch(`${API_URL}/api/auth/${endpoint}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify(body),
+      });
+      if (!response.ok) {
+        setError(await authenticationError(response));
+        return;
+      }
+      router.replace(afterLoginPath());
+    } catch {
+      setError("Unable to reach Planie. Check your connection and try again.");
+    } finally {
+      pending.current = false;
       setSubmitting(false);
-      return;
     }
-
-    router.replace(afterLoginPath());
   }
 
   return (
@@ -93,6 +103,7 @@ export default function LoginPage() {
         </form>
         <button
           type="button"
+          disabled={submitting}
           className="mt-6 w-full text-sm text-[#7663c8] hover:underline"
           onClick={() => {
             setMode(mode === "login" ? "register" : "login");

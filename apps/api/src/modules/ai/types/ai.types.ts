@@ -1,3 +1,5 @@
+export const AI_REQUEST_TIMEOUT_MS = 20 * 60 * 1_000;
+
 export interface TextGenerationInput {
   prompt: string;
   systemInstruction?: string;
@@ -36,6 +38,15 @@ export interface AIUsage {
   inputTokens?: number;
   outputTokens?: number;
   totalTokens?: number;
+}
+
+export interface AIProviderAttempt {
+  model: string;
+  timestamp: string;
+  durationMs: number;
+  status: "success" | "error";
+  errorCategory?: string;
+  usage?: AIUsage;
 }
 
 export interface StructuredGenerationInput<T> {

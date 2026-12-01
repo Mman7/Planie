@@ -3,6 +3,7 @@ import { AppError } from "../lib/errors";
 import { errorResponse } from "../lib/response";
 import type { Bindings, AppVariables } from "../config/env";
 import { ZodError } from "zod";
+import { HTTPException } from "hono/http-exception";
 
 export const errorMiddleware: ErrorHandler<{
   Bindings: Bindings;
@@ -16,6 +17,10 @@ export const errorMiddleware: ErrorHandler<{
     return c.json(errorResponse("VALIDATION_ERROR", "The request data is invalid"), 400);
   }
 
-  console.error(error);
+  if (error instanceof HTTPException && error.status < 500) {
+    return c.json(errorResponse("REQUEST_REJECTED", "The request was rejected"), error.status);
+  }
+
+  console.error("Unhandled API error", { requestId: c.get("requestId"), method: c.req.method });
   return c.json(errorResponse("INTERNAL_SERVER_ERROR", "An unexpected error occurred"), 500);
 };

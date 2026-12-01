@@ -6,11 +6,11 @@ import { PanelLeft, Pencil, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
-import { usePlannerLayout } from "../planner-layout";
+import { usePlannerLayout } from "@/hooks/planner/usePlannerLayout";
 import { AssistantWelcome, ChatComposer } from "./ChatComposer";
 import { ChatMessages } from "./ChatMessages";
 import { ConversationSidebar } from "./ConversationSidebar";
-import { useAssistantChat } from "./useAssistantChat";
+import { useAssistantChat } from "@/hooks/assistant/useAssistantChat";
 
 type Chat = ReturnType<typeof useAssistantChat>;
 
@@ -98,7 +98,7 @@ function ConversationHeader({
       <select
         value={chat.projectId ?? ""}
         aria-label="Project context"
-        disabled={Boolean(chat.busy)}
+        disabled={Boolean(chat.busy) || Boolean(chat.conversationId && !chat.active)}
         className="min-w-0 max-w-full truncate rounded-md border bg-white px-2 py-1.5 text-sm focus-visible:outline-2 focus-visible:outline-primary sm:max-w-56"
         onChange={(event) => {
           chat.changeProject(event.target.value || null);
@@ -138,16 +138,31 @@ interface ConversationBodyProps {
   onSuggest: (text: string) => void;
 }
 
-function ConversationBody({ chat, onSuggest }: ConversationBodyProps) {
-  const messages = displayedMessages(chat);
-  const initial = !chat.busy && messages.length === 0;
+function conversationStatus(chat: Chat) {
   const busy = Boolean(chat.busy);
-  if (chat.history.isLoading && !busy) {
+  if (chat.conversationId && (chat.selected.isPending || chat.history.isLoading) && !busy) {
     return (
       <div className="min-h-0 flex-1">
         <p className="p-6 text-sm text-muted-foreground" role="status">
           Loading conversation…
         </p>
+      </div>
+    );
+  }
+  if (chat.selected.isError && !chat.active) {
+    return (
+      <div className="min-h-0 flex-1 space-y-2 p-6">
+        <p role="alert" className="text-sm">
+          {chat.selected.error.message}
+        </p>
+        <Button
+          variant="outline"
+          onClick={() => {
+            void chat.selected.refetch();
+          }}
+        >
+          Reload conversation
+        </Button>
       </div>
     );
   }
@@ -166,6 +181,15 @@ function ConversationBody({ chat, onSuggest }: ConversationBodyProps) {
       </div>
     );
   }
+  return null;
+}
+
+function ConversationBody({ chat, onSuggest }: ConversationBodyProps) {
+  const status = conversationStatus(chat);
+  if (status) return status;
+  const messages = displayedMessages(chat);
+  const initial = !chat.busy && messages.length === 0;
+  const busy = Boolean(chat.busy);
   return (
     <div className="min-h-0 flex-1 overflow-auto">
       {initial && <AssistantWelcome onChoose={onSuggest} />}
@@ -226,7 +250,7 @@ function ConversationComposer({ chat, draft, setDraft }: ConversationComposerPro
         </p>
       )}
       <ChatComposer
-        disabled={busy}
+        disabled={busy || Boolean(chat.conversationId && !chat.active)}
         draft={draft}
         onDraft={setDraft}
         onSend={(content) => {
@@ -240,9 +264,13 @@ function ConversationComposer({ chat, draft, setDraft }: ConversationComposerPro
 function AssistantScreen() {
   const { projects, refreshProjects } = usePlannerLayout();
   const chat = useAssistantChat(refreshProjects);
-  const [draft, setDraft] = useState("");
+  const [draft, setDraftForConversation] = useState({ id: "", text: "" });
   const [historyOpen, setHistoryOpen] = useState(false);
   const busy = Boolean(chat.busy);
+  const conversations = chat.conversations.data?.pages.flatMap(({ items }) => items) ?? [];
+  function setDraft(text: string) {
+    setDraftForConversation({ id: chat.conversationId, text });
+  }
   function suggest(text: string) {
     setDraft(text);
     document.getElementById("assistant-message")?.focus();
@@ -270,9 +298,17 @@ function AssistantScreen() {
         )}
       >
         <ConversationSidebar
-          conversations={chat.conversations.data ?? []}
-          selected={chat.active?.id}
+          conversations={conversations}
+          selected={chat.conversationId}
           disabled={busy}
+          search={chat.search}
+          loading={chat.conversations.isPending}
+          hasMore={chat.conversations.hasNextPage}
+          loadingMore={chat.conversations.isFetchingNextPage}
+          onSearch={chat.setSearch}
+          onMore={() => {
+            void chat.conversations.fetchNextPage();
+          }}
           onNew={() => {
             chat.newConversation();
             setDraft("");
@@ -299,7 +335,11 @@ function AssistantScreen() {
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
         <ConversationHeader key={chat.active?.id ?? "new"} chat={chat} projects={projects} />
         <ConversationBody chat={chat} onSuggest={suggest} />
-        <ConversationComposer chat={chat} draft={draft} setDraft={setDraft} />
+        <ConversationComposer
+          chat={chat}
+          draft={draft.id === chat.conversationId ? draft.text : ""}
+          setDraft={setDraft}
+        />
       </div>
     </section>
   );

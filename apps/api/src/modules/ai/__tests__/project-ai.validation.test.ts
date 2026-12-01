@@ -137,4 +137,20 @@ describe("validateTransformedProject", () => {
       validateTransformedProject(original, candidate);
     }).toThrow("circular task dependencies");
   });
+
+  it("rejects references to removed tasks even when deletion is allowed", () => {
+    const candidate = proposal();
+    candidate.tasks = candidate.tasks.filter((task) => task.id !== "task-1");
+    expect(() => {
+      validateTransformedProject(original, candidate, { allowDeletions: true });
+    }).toThrow("unknown dependency");
+  });
+
+  it("accepts tasks with optional dates", () => {
+    const candidate = proposal();
+    candidate.tasks = candidate.tasks.map((task) => ({ ...task, startDate: null, dueDate: null }));
+    expect(() => {
+      validateTransformedProject(original, candidate);
+    }).not.toThrow();
+  });
 });

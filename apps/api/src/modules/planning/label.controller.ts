@@ -1,3 +1,4 @@
+import { readJson } from "../../lib/request";
 import { createDatabase } from "@repo/database";
 import type { Context } from "hono";
 import type { AppEnv } from "../../config/env";
@@ -22,7 +23,7 @@ export async function listLabels(c: Context<AppEnv>) {
 
 export async function createLabel(c: Context<AppEnv>) {
   const labels = await service(c);
-  return c.json(successResponse(await labels.create(labelSchema.parse(await c.req.json()))), 201);
+  return c.json(successResponse(await labels.create(labelSchema.parse(await readJson(c)))), 201);
 }
 
 async function setApplied(c: Context<AppEnv>, applied: boolean) {

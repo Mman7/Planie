@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { usePlannerLayout } from "@/components/planner/planner-layout";
+import { usePlannerLayout } from "@/hooks/planner/usePlannerLayout";
 import { TemplatesView } from "@/components/planner/templates/TemplatesView";
 
 export default function TemplatesPage() {

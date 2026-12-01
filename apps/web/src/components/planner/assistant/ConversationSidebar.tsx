@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { MessageSquare, Plus, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -9,6 +8,12 @@ interface SidebarProps {
   conversations: Conversation[];
   selected?: string;
   disabled: boolean;
+  search: string;
+  loading: boolean;
+  hasMore: boolean;
+  loadingMore: boolean;
+  onSearch: (value: string) => void;
+  onMore: () => void;
   onNew: () => void;
   onOpen: (id: string) => void;
 }
@@ -17,13 +22,15 @@ export function ConversationSidebar({
   conversations,
   selected,
   disabled,
+  search,
+  loading,
+  hasMore,
+  loadingMore,
+  onSearch,
+  onMore,
   onNew,
   onOpen,
 }: SidebarProps) {
-  const [search, setSearch] = useState("");
-  const filtered = conversations.filter(({ title }) =>
-    title.toLowerCase().includes(search.trim().toLowerCase()),
-  );
   return (
     <aside
       className="flex min-h-0 min-w-0 flex-1 flex-col gap-2 p-3 lg:gap-3 lg:p-4"
@@ -42,20 +49,26 @@ export function ConversationSidebar({
         <Input
           value={search}
           onChange={(event) => {
-            setSearch(event.target.value);
+            onSearch(event.target.value);
           }}
+          maxLength={160}
           placeholder="Search conversations"
           aria-label="Search conversations"
           className="bg-white pl-8"
         />
       </div>
       <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-1 overflow-y-auto">
-        {filtered.length === 0 && (
+        {loading && (
+          <p className="p-2 text-xs text-muted-foreground" role="status">
+            Loading conversations…
+          </p>
+        )}
+        {!loading && conversations.length === 0 && (
           <p className="p-2 text-xs text-muted-foreground">
             {search ? "No conversations match." : "No conversations yet."}
           </p>
         )}
-        {filtered.map((conversation) => (
+        {conversations.map((conversation) => (
           <button
             type="button"
             key={conversation.id}
@@ -70,9 +83,25 @@ export function ConversationSidebar({
             )}
           >
             <MessageSquare className="size-4 shrink-0" />
-            <span className="min-w-0 truncate">{conversation.title}</span>
+            <span className="min-w-0">
+              <span className="block truncate">{conversation.title}</span>
+              {conversation.matchedInMessage && (
+                <span className="block text-xs text-muted-foreground">Match in messages</span>
+              )}
+            </span>
           </button>
         ))}
+        {hasMore && (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="shrink-0"
+            disabled={loadingMore}
+            onClick={onMore}
+          >
+            {loadingMore ? "Loading…" : "Load more conversations"}
+          </Button>
+        )}
       </div>
     </aside>
   );

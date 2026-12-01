@@ -132,7 +132,7 @@ export function CreateProjectView({
         </Button>
         {description && (
           <span className="text-xs text-[#77788a]">
-            Choose “Create with AI” for suggested phases, tasks, and dates.
+            Choose “Create with AI” to preview suggested phases and tasks.
           </span>
         )}
       </div>

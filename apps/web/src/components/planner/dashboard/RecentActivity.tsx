@@ -3,10 +3,11 @@ import Link from "next/link";
 import { listActivity, type ActivityItem } from "@/lib/inbox";
 import { SectionTitle } from "../view-common";
 
-export function RecentActivity() {
+export function RecentActivity({ enabled }: { enabled: boolean }) {
   const [items, setItems] = useState<ActivityItem[]>();
   const [error, setError] = useState(false);
   useEffect(() => {
+    if (!enabled) return;
     let active = true;
     void listActivity().then(
       (latest) => {
@@ -19,7 +20,7 @@ export function RecentActivity() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [enabled]);
   return (
     <section className="flex min-w-0 flex-col">
       <SectionTitle>Recent activity</SectionTitle>

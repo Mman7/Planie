@@ -559,7 +559,7 @@ Repositories should not decide product workflows or call Gemini.
    `project_revision` Versioned snapshots of project plans
    `project_conversation` AI/user conversation history
    `ai_usage` Provider, model, token usage, estimated cost
-   `project_member` is intentionally deferred until collaboration becomes part of the product.
+   `project_members` stores editor and viewer access. `project_invitations` stores invitation roles, expiry, and redemption. See [Project collaboration](project-collaboration.md).
    Suggested Relationships
 
 ```text

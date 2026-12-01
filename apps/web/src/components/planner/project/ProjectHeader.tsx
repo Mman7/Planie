@@ -50,7 +50,7 @@ export function ProjectHeader({
   };
 
   return (
-    <header className="mb-4 flex flex-wrap items-start justify-between gap-x-6 gap-y-4 sm:mb-5">
+    <header className="mb-4 flex shrink-0 flex-wrap items-start justify-between gap-x-6 gap-y-4 sm:mb-5">
       <div className="min-w-0 max-w-full flex-1 basis-full sm:basis-72">
         <h1 className="text-2xl font-semibold tracking-tight wrap-break-word sm:text-[28px]">
           {project.name}

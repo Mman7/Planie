@@ -1,4 +1,11 @@
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8787";
+export const SESSION_EXPIRED = "planie:session-expired";
+
+export function reportSessionExpired(response: Response) {
+  if (response.status === 401 && typeof window !== "undefined") {
+    window.dispatchEvent(new Event(SESSION_EXPIRED));
+  }
+}
 
 export type CurrentUser = {
   id: string;
@@ -12,7 +19,8 @@ export async function getCurrentUser(): Promise<CurrentUser | null> {
     credentials: "include",
   });
 
-  if (!response.ok) return null;
+  if (response.status === 401) return null;
+  if (!response.ok) throw new Error("Unable to verify your session");
 
   const payload = (await response.json()) as {
     data?: { user?: CurrentUser };

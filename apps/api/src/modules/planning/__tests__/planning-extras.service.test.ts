@@ -7,7 +7,7 @@ import {
   type Database,
 } from "@repo/database";
 import { eq } from "drizzle-orm";
-import { ProjectStatus } from "@repo/shared";
+import { Priority, ProjectStatus, TaskStatus } from "@repo/shared";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { migrateTestDatabase } from "../../../__tests__/d1-fixture";
 import { createMilestoneService } from "../milestone.service";
@@ -24,7 +24,7 @@ import {
 } from "../../collaboration/collaboration.service";
 import { createInboxService } from "../../inbox/inbox.service";
 import { deletePersonalAccount } from "../../auth/account.repository";
-import { loadProjectSnapshot } from "../project-snapshot.repository";
+import { loadProjectSnapshot, projectReplacementStatements } from "../project-snapshot.repository";
 
 const OWNER = "planning-test-owner";
 const OTHER = "planning-test-other";
@@ -244,6 +244,107 @@ describe("project archiving", () => {
     await expect(
       planning.updateTask(OWNER, projectId, task.id, { title: "Restored task" }),
     ).resolves.toMatchObject({ title: "Restored task" });
+  });
+});
+
+describe("planner integrity", () => {
+  it("commits only one concurrent dependency and returns a planning conflict for the cycle", async () => {
+    const source = await fixture();
+    const [first, second] = await Promise.all([insertTask(source), insertTask(source)]);
+    const { projectId } = source;
+    const service = createPlanningService(database);
+    const results = await Promise.allSettled([
+      service.addDependency(OWNER, projectId, first, second),
+      service.addDependency(OWNER, projectId, second, first),
+    ]);
+    const failure = results.find((result) => result.status === "rejected");
+    const reason: unknown = failure?.reason;
+    expect(reason).toMatchObject({ code: "CIRCULAR_DEPENDENCY" });
+    expect(await service.listDependencies(OWNER, projectId)).toHaveLength(1);
+
+    const outside = await insertTask(await fixture());
+    await expect(
+      database.insert(taskDependencies).values({
+        id: crypto.randomUUID(),
+        taskId: first,
+        dependsOnTaskId: outside,
+        createdAt: new Date(),
+      }),
+    ).rejects.toHaveProperty("cause.message", expect.stringContaining("task_dependency_scope"));
+  });
+
+  it("rejects a partial phase order and preserves the task when deleting its phase", async () => {
+    const { projectId } = await fixture();
+    const service = createPlanningService(database);
+    const [first, second] = await Promise.all([
+      service.createPhase(OWNER, projectId, { name: "First phase" }),
+      service.createPhase(OWNER, projectId, { name: "Second phase" }),
+    ]);
+    if (!first || !second) throw new Error("Missing fixture phases");
+    const task = await service.createTask(OWNER, projectId, {
+      phaseId: first.id,
+      title: "Existing task",
+    });
+    if (!task) throw new Error("Missing fixture task");
+    await expect(service.reorderPhases(OWNER, projectId, [first.id])).rejects.toMatchObject({
+      code: "INVALID_PHASE_ORDER",
+    });
+    await expect(
+      service.reorderPhases(OWNER, projectId, [second.id, first.id]),
+    ).resolves.toMatchObject([{ id: second.id }, { id: first.id }]);
+    await service.deletePhase(OWNER, projectId, first.id);
+    await expect(service.getTask(OWNER, projectId, task.id)).resolves.toMatchObject({
+      phaseId: null,
+    });
+  });
+
+  it("maintains completion timestamps across normal edits and full replacements", async () => {
+    const source = await fixture();
+    const { projectId } = source;
+    const id = await insertTask(source);
+    const service = createPlanningService(database);
+    const firstCompletion = new Date("2026-11-29T00:00:00Z");
+    await database
+      .update(tasks)
+      .set({ status: TaskStatus.Completed, completedAt: firstCompletion })
+      .where(eq(tasks.id, id));
+    await expect(
+      service.updateTask(OWNER, projectId, id, { status: TaskStatus.Completed }),
+    ).resolves.toMatchObject({ completedAt: firstCompletion });
+    await expect(
+      service.updateTask(OWNER, projectId, id, { status: TaskStatus.Cancelled }),
+    ).resolves.toMatchObject({ completedAt: null });
+    const [first, ...remaining] = projectReplacementStatements(database, {
+      projectId,
+      phaseIds: new Map(),
+      taskIds: new Map(),
+      replacement: {
+        name: "Release planning",
+        description: null,
+        phases: [],
+        tasks: [
+          {
+            id,
+            ref: null,
+            phaseId: null,
+            phaseRef: null,
+            title: "Plan release",
+            description: null,
+            priority: Priority.Medium,
+            estimatedMinutes: null,
+            startDate: null,
+            dueDate: null,
+            status: TaskStatus.Completed,
+            dependencies: [],
+          },
+        ],
+      },
+    });
+    if (!first) throw new Error("Missing project replacement");
+    await database.batch([first, ...remaining]);
+    const completed = await service.getTask(OWNER, projectId, id);
+    expect(completed.status).toBe(TaskStatus.Completed);
+    expect(completed.completedAt).toBeInstanceOf(Date);
   });
 });
 

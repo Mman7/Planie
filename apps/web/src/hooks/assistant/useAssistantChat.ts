@@ -1,4 +1,5 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSettingsStore, type WorkingTimeSettings } from "@/lib/settings";
 import { useSendTurn } from "./useSendTurn";
@@ -8,23 +9,81 @@ import {
   type ChatMessage,
   type Conversation,
   type Decision,
-} from "./assistant-api";
+} from "@/components/planner/assistant/assistant-api";
 
 const LIST_KEY = ["assistant", "conversations"];
 const HISTORY_KEY = ["assistant", "messages"];
+const CONVERSATION_PARAM = "conversation";
+
+function conversationKey(id: string) {
+  return ["assistant", "conversation", id];
+}
+
+function currentConversation() {
+  return new URLSearchParams(window.location.search).get(CONVERSATION_PARAM) ?? "";
+}
+
+function navigateToConversation(id: string, replace = false) {
+  if (currentConversation() === id) return;
+  const url = new URL(window.location.href);
+  if (id) url.searchParams.set(CONVERSATION_PARAM, id);
+  else url.searchParams.delete(CONVERSATION_PARAM);
+  if (replace) window.history.replaceState(null, "", url);
+  else window.history.pushState(null, "", url);
+}
 
 function historyKey(id: string) {
   return [...HISTORY_KEY, id];
 }
 
-function useConversationHistory(conversationId: string) {
+function useConversationHistory(conversationId: string, enabled: boolean) {
   return useInfiniteQuery({
     queryKey: historyKey(conversationId),
     initialPageParam: "",
     queryFn: ({ pageParam }) => assistantApi.messages(conversationId, pageParam),
     getNextPageParam: (last) => (last.length === 50 ? last[0]?.id : undefined),
-    enabled: Boolean(conversationId),
+    enabled,
   });
+}
+
+function useConversationList(search: string) {
+  const [query, setQuery] = useState("");
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setQuery(search.trim());
+    }, 250);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [search]);
+  return useInfiniteQuery({
+    queryKey: [...LIST_KEY, query],
+    initialPageParam: null as string | null,
+    queryFn: ({ pageParam, signal }) => assistantApi.list(query, pageParam, signal),
+    getNextPageParam: ({ nextCursor }) => nextCursor,
+  });
+}
+
+function useSelectedConversation(id: string) {
+  const selected = useQuery<Conversation | null>({
+    queryKey: conversationKey(id),
+    queryFn: () => assistantApi.get(id),
+    enabled: Boolean(id),
+    retry: false,
+  });
+  const history = useConversationHistory(id, Boolean(selected.data));
+  return { selected, history, active: selected.data };
+}
+
+async function forgetConversation(client: ReturnType<typeof useQueryClient>, id: string) {
+  const detail = conversationKey(id);
+  const messages = historyKey(id);
+  await Promise.all([
+    client.cancelQueries({ queryKey: detail, exact: true }),
+    client.cancelQueries({ queryKey: messages, exact: true }),
+  ]);
+  client.setQueryData(detail, null);
+  client.setQueryData(messages, { pages: [[]], pageParams: [""] });
 }
 
 function schedulingSettings(settings?: WorkingTimeSettings) {
@@ -108,7 +167,8 @@ function useAssistantOperation() {
 
 export function useAssistantChat(onApplied: () => Promise<void>) {
   const client = useQueryClient();
-  const [conversationId, setConversationId] = useState("");
+  const conversationId = useSearchParams().get(CONVERSATION_PARAM) ?? "";
+  const [search, setSearch] = useState("");
   const [draftProject, setDraftProject] = useState<string | null>(null);
   const { busy, error, setError, run } = useAssistantOperation();
   const {
@@ -117,39 +177,37 @@ export function useAssistantChat(onApplied: () => Promise<void>) {
     sendTurn,
     tool,
     pending,
-  } = useSendTurn({
-    conversations: LIST_KEY,
-    history: historyKey,
-  });
-  const conversations = useQuery({ queryKey: LIST_KEY, queryFn: assistantApi.list });
-  const history = useConversationHistory(conversationId);
-  const active = conversations.data?.find(({ id }) => id === conversationId);
+  } = useSendTurn(
+    {
+      conversations: LIST_KEY,
+      history: historyKey,
+    },
+    conversationId,
+  );
+  const conversations = useConversationList(search);
+  const { selected, history, active } = useSelectedConversation(conversationId);
   const projectId = active ? active.projectId : draftProject;
 
   const retryInput = resolveRetry(history.data?.pages, localRetry);
 
   function recordConversation(conversation: Conversation) {
-    client.setQueryData<Conversation[]>(LIST_KEY, (previous = []) => [
-      conversation,
-      ...previous.filter(({ id }) => id !== conversation.id),
-    ]);
+    client.setQueryData(conversationKey(conversation.id), conversation);
   }
 
   function open(id: string) {
-    setConversationId(id);
+    navigateToConversation(id);
     setError("");
-    setRetryInput(undefined);
   }
 
   async function send(input: ChatInput, target = conversationId) {
     await run("sending", async () => {
-      setRetryInput(input);
+      setRetryInput(input, target);
       let id = target;
       if (!id) {
         const created = await assistantApi.create({ projectId, title: firstTitle(input.content) });
         id = created.id;
         recordConversation(created);
-        setConversationId(id);
+        if (currentConversation() === target) navigateToConversation(id);
       }
       await sendTurn(id, input);
     });
@@ -164,7 +222,11 @@ export function useAssistantChat(onApplied: () => Promise<void>) {
     tool,
     pending,
     history,
+    conversationId,
+    selected,
     conversations,
+    search,
+    setSearch,
     open,
     send(content: string) {
       const settings = useSettingsStore.getState().original;
@@ -191,6 +253,7 @@ export function useAssistantChat(onApplied: () => Promise<void>) {
       }
       void run("saving", async () => {
         recordConversation(await assistantApi.update(active.id, { projectId: next }));
+        await client.invalidateQueries({ queryKey: LIST_KEY });
       });
     },
     rename(title: string) {
@@ -199,6 +262,7 @@ export function useAssistantChat(onApplied: () => Promise<void>) {
       }
       void run("saving", async () => {
         recordConversation(await assistantApi.update(active.id, { title }));
+        await client.invalidateQueries({ queryKey: LIST_KEY });
       });
     },
     remove() {
@@ -207,11 +271,9 @@ export function useAssistantChat(onApplied: () => Promise<void>) {
       }
       void run("saving", async () => {
         await assistantApi.remove(active.id);
-        client.setQueryData<Conversation[]>(LIST_KEY, (previous = []) =>
-          previous.filter(({ id }) => id !== active.id),
-        );
-        client.removeQueries({ queryKey: historyKey(active.id), exact: true });
-        open("");
+        if (currentConversation() === active.id) navigateToConversation("", true);
+        await forgetConversation(client, active.id);
+        await client.invalidateQueries({ queryKey: LIST_KEY });
       });
     },
     decide: (message: ChatMessage, decision: Decision, acknowledge: boolean) => {

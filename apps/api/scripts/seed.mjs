@@ -1,4 +1,11 @@
 const apiUrl = process.env.API_URL ?? "http://localhost:8787";
+const seedTarget = new URL(apiUrl);
+if (
+  !["http:", "https:"].includes(seedTarget.protocol) ||
+  !["localhost", "127.0.0.1", "[::1]"].includes(seedTarget.hostname)
+) {
+  throw new Error("The demo seed requires a loopback API_URL.");
+}
 const origin = process.env.CORS_ORIGIN ?? "http://localhost:3000";
 const credentials = {
   name: "Demo Planner",
@@ -21,7 +28,7 @@ async function request(path, options = {}) {
   if (options.body && !headers.has("content-type")) headers.set("content-type", "application/json");
   if (cookie) headers.set("cookie", cookie);
 
-  const response = await fetch(`${apiUrl}${path}`, { ...options, headers });
+  const response = await fetch(`${apiUrl}${path}`, { ...options, headers, redirect: "error" });
   updateCookie(response);
   const body = await response.json().catch(() => null);
   if (!response.ok) {
@@ -36,6 +43,7 @@ async function authenticate() {
     method: "POST",
     headers: { "content-type": "application/json", origin },
     body: JSON.stringify(credentials),
+    redirect: "error",
   });
   updateCookie(signUp);
 

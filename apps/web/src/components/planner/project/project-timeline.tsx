@@ -10,7 +10,7 @@ import "@jaeungkim/gantt-chart/style.css";
 import { TaskStatus } from "@repo/shared";
 import { Button } from "@/components/ui/button";
 import { useSettingsStore, type CalendarSettings } from "@/lib/settings";
-import { useMilestones } from "./useMilestones";
+import { useMilestones } from "@/hooks/project/useMilestones";
 import {
   getAllProjectTasks,
   type Phase,
@@ -43,20 +43,29 @@ type ScheduledTask = { task: Task; range: ScheduledRange };
 
 async function persistGanttTaskDates(
   changedRows: GanttTask[],
+  displayedRows: GanttTask[],
   project: Project,
   onUpdateTask: (task: Task, input: UpdateTaskPayload) => Promise<void>,
 ) {
   const projectTasks = new Map(getAllProjectTasks(project).map((task) => [task.id, task]));
+  const displayed = new Map(displayedRows.map((row) => [row.id, row]));
   await Promise.all(
     changedRows.flatMap((row) => {
       const task = projectTasks.get(row.id);
-      if (!task || (task.startDate === row.startDate && task.dueDate === row.endDate)) {
+      const previous = displayed.get(row.id);
+      if (!task || !previous?.allowMove) return [];
+      const startDate = getDateOnly(row.startDate);
+      const dueDate = getDateOnly(row.endDate);
+      if (
+        startDate === getDateOnly(previous.startDate) &&
+        dueDate === getDateOnly(previous.endDate)
+      ) {
         return [];
       }
       return [
         onUpdateTask(task, {
-          startDate: getDateOnly(row.startDate),
-          dueDate: getDateOnly(row.endDate),
+          ...(task.startDate ? { startDate } : {}),
+          ...(task.dueDate ? { dueDate } : {}),
         }),
       ];
     }),
@@ -93,6 +102,8 @@ interface TimelineChartProps {
 function TimelineChart({ project, onUpdateTask, calendar, initialScale }: TimelineChartProps) {
   const ganttRef = useRef<GanttHandle>(null);
   const [scale, setScale] = useState<GanttScaleKey>(initialScale);
+  const [saveError, setSaveError] = useState(false);
+  const [chartVersion, setChartVersion] = useState(0);
   const milestones = useMilestones(calendar?.showMilestones === false ? "" : project.id);
   const taskRows = useMemo(() => buildGanttTasks(project, calendar), [project, calendar]);
   const rows = [
@@ -163,6 +174,7 @@ function TimelineChart({ project, onUpdateTask, calendar, initialScale }: Timeli
       </div>
       <div className="overflow-hidden rounded-lg border border-[#e2e4ec] bg-white">
         <ReactGanttChart
+          key={chartVersion}
           ref={ganttRef}
           tasks={rows}
           height={480}
@@ -171,7 +183,12 @@ function TimelineChart({ project, onUpdateTask, calendar, initialScale }: Timeli
           hierarchy
           readOnly={!onUpdateTask}
           onTasksChange={(changedRows) => {
-            if (onUpdateTask) void persistGanttTaskDates(changedRows, project, onUpdateTask);
+            if (!onUpdateTask) return;
+            setSaveError(false);
+            void persistGanttTaskDates(changedRows, taskRows, project, onUpdateTask).catch(() => {
+              setSaveError(true);
+              setChartVersion((version) => version + 1);
+            });
           }}
           defaultScale={initialScale}
           firstDayOfWeek={calendar ? FIRST_DAY[calendar.startOfWeek] : undefined}
@@ -189,6 +206,11 @@ function TimelineChart({ project, onUpdateTask, calendar, initialScale }: Timeli
       {milestones.error && (
         <p role="alert" className="text-sm text-destructive">
           {milestones.error}
+        </p>
+      )}
+      {saveError && (
+        <p role="alert" className="text-sm text-destructive">
+          Some dates could not be saved. Try the change again.
         </p>
       )}
     </div>

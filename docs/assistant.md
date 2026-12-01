@@ -2,6 +2,8 @@
 
 Planie Assistant is the project-management copilot available at `/assistant`. It keeps conversations in D1, uses the signed-in user's selected project as context, and requires confirmation before applying project changes.
 
+Opening a conversation sets `?conversation=ID` on `/assistant`. The link restores the selected conversation after a refresh or when opened from a bookmark.
+
 ## What it does
 
 - Starts conversations with or without a project.
@@ -37,17 +39,19 @@ GEMINI_MODEL=gemini-3.5-flash-lite
 
 All Assistant endpoints require the authenticated Better Auth session cookie. Responses use the standard API envelope documented in [api-reference.md](./api-reference.md).
 
-| Method   | Route                                                             | Purpose                                     |
-| -------- | ----------------------------------------------------------------- | ------------------------------------------- |
-| `GET`    | `/api/assistant/conversations`                                    | List the signed-in user's conversations     |
-| `POST`   | `/api/assistant/conversations`                                    | Create a conversation                       |
-| `GET`    | `/api/assistant/conversations/:id`                                | Get one owned conversation                  |
-| `PATCH`  | `/api/assistant/conversations/:id`                                | Rename or change project context            |
-| `DELETE` | `/api/assistant/conversations/:id`                                | Delete a conversation and its messages      |
-| `GET`    | `/api/assistant/conversations/:id/messages`                       | Read the newest message page                |
-| `GET`    | `/api/assistant/conversations/:id/messages?before=MESSAGE_ID`     | Read an older page                          |
-| `POST`   | `/api/assistant/conversations/:id/messages`                       | Save a user message and generate a response |
-| `POST`   | `/api/assistant/conversations/:id/proposals/:proposalId/decision` | Confirm or reject a proposal                |
+| Method   | Route                                                             | Purpose                                           |
+| -------- | ----------------------------------------------------------------- | ------------------------------------------------- |
+| `GET`    | `/api/assistant/conversations`                                    | List or search the signed-in user's conversations |
+| `POST`   | `/api/assistant/conversations`                                    | Create a conversation                             |
+| `GET`    | `/api/assistant/conversations/:id`                                | Get one owned conversation                        |
+| `PATCH`  | `/api/assistant/conversations/:id`                                | Rename or change project context                  |
+| `DELETE` | `/api/assistant/conversations/:id`                                | Delete a conversation and its messages            |
+| `GET`    | `/api/assistant/conversations/:id/messages`                       | Read the newest message page                      |
+| `GET`    | `/api/assistant/conversations/:id/messages?before=MESSAGE_ID`     | Read an older page                                |
+| `POST`   | `/api/assistant/conversations/:id/messages`                       | Save a user message and generate a response       |
+| `POST`   | `/api/assistant/conversations/:id/proposals/:proposalId/decision` | Confirm or reject a proposal                      |
+
+Pass `q` to search titles and message text. The response contains `items` and `nextCursor`. The default page size is 20 and `limit` accepts 1–50. Pass `nextCursor` as `before` with the same search query to read the next page. A result has `matchedInMessage: true` when only its messages matched.
 
 Create a conversation with an optional project:
 
@@ -93,11 +97,9 @@ data: {"id":"message-id","messageType":"TEXT", ...}
 
 ## Project context and tools
 
-The backend loads only a user-owned project. It sends Gemini a compact overview, deterministic metrics, relevant ranked tasks, recent conversation context, and any validated read-tool results. Task results are paginated and capped. Project records are treated as untrusted data in the system prompt.
+The backend loads only a project the signed-in user currently has access to. Viewers can use read context. Applying a proposal requires current edit access. The backend sends Gemini a compact overview, deterministic metrics, relevant ranked tasks, recent conversation context, and any validated read-tool results. Task results are paginated and capped. Project records are treated as untrusted data in the system prompt.
 
-History context is bounded before the current user message and is filtered by the project
-context recorded when each turn was created. Switching a conversation to another project
-therefore does not send project-specific messages from the previous project to the provider.
+History context includes up to 16 recent messages and four recent read-tool results from the same project scope. Once 16 older messages are available, the Assistant uses the provider to create or update a stored summary. It continues with the existing summary and recent messages if summarization fails. Full messages remain available through history pagination.
 
 Read-only tools are registered in `apps/api/src/modules/assistant/assistant.tools.ts`:
 
@@ -144,6 +146,8 @@ The database package defines:
 
 - `assistant_conversations`, owned by `userId` with nullable `projectId`.
 - `assistant_messages`, linked to conversations with role, message type, content, request ID, metadata, and timestamps.
+- `assistant_conversation_summaries`, with a rolling summary for each conversation and project scope.
+- `assistant_tool_calls`, with each tool invocation and its result attached to the originating user message. The history API includes them in the message's `toolCalls` field.
 - `projects.assistant_revision`, used for stale-proposal protection.
 
 Deleting a conversation cascades to its messages and does not delete the project. Every repository operation applies conversation ownership checks. Message metadata contains tool usage, proposal details, and safe error codes. Provider keys and secrets are never stored in messages.

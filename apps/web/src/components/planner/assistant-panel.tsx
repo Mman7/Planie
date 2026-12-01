@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Send, Sparkles, X } from "lucide-react";
+import { Send, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   confirmProjectTransformation,
@@ -11,7 +11,7 @@ import {
 } from "@/lib/api";
 import type { Project } from "@/lib/planner-types";
 import { cn } from "@/lib/utils";
-import { usePlannerLayout } from "./planner-layout";
+import { usePlannerLayout } from "@/hooks/planner/usePlannerLayout";
 
 const QUICK_ACTIONS = [
   {
@@ -50,25 +50,21 @@ function errorMessage(error: unknown): string {
 
 function AssistantHeading({ projectName, onClose }: { projectName: string; onClose: () => void }) {
   return (
-    <div className="flex items-center justify-between border-b border-[#f0f1f5] p-4">
-      <div className="flex items-center gap-2">
-        <span className="grid size-8 place-items-center rounded-full bg-[#f0edfa] text-[#7663c8]">
-          <Sparkles size={15} />
-        </span>
-        <div>
-          <p className="text-sm font-semibold">Assistant</p>
-          <p className="text-[11px] text-[#568568]">Ready · {projectName}</p>
-        </div>
-      </div>
+    <div className="flex items-center gap-2 border-b border-[#f0f1f5] p-3">
       <Button
         variant="ghost"
-        size="icon-sm"
-        className="xl:hidden"
+        size="icon"
+        className="rounded-full bg-[#f0edfa] text-[#7663c8]"
         onClick={onClose}
-        aria-label="Close assistant"
+        aria-label="Collapse assistant"
+        aria-expanded={true}
       >
-        <X />
+        <Sparkles />
       </Button>
+      <div className="min-w-0 pr-8 xl:pr-0">
+        <p className="text-sm font-semibold">Assistant</p>
+        <p className="truncate text-[11px] text-[#568568]">Ready · {projectName}</p>
+      </div>
     </div>
   );
 }

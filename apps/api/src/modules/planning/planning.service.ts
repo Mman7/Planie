@@ -18,6 +18,11 @@ type PlanningRepository = ReturnType<typeof createPlanningRepository>;
 export function createPlanningService(database: Database) {
   const repository = (actorId: string) => createPlanningRepository(database, actorId);
   return {
+    async plan(actorId: string, projectId: string) {
+      const plan = await repository(actorId).plan(projectId);
+      if (!plan) throw new NotFoundError("PROJECT_NOT_FOUND", PROJECT_NOT_FOUND);
+      return plan;
+    },
     listPhases: (ownerId: string, projectId: string) =>
       listPhases(repository(ownerId), ownerId, projectId),
     createPhase: (ownerId: string, projectId: string, input: CreatePhaseInput) =>
@@ -170,8 +175,15 @@ async function reorderPhases(
   const existing = await repository.listPhases(projectId);
   const existingIds = new Set(existing.map((phase) => phase.id));
   const uniqueIds = new Set(phaseIds);
-  if (uniqueIds.size !== phaseIds.length || phaseIds.some((id) => !existingIds.has(id))) {
-    throw new ConflictError("INVALID_PHASE_ORDER", "All phases must belong to this project");
+  if (
+    uniqueIds.size !== phaseIds.length ||
+    uniqueIds.size !== existingIds.size ||
+    phaseIds.some((id) => !existingIds.has(id))
+  ) {
+    throw new ConflictError(
+      "INVALID_PHASE_ORDER",
+      "Include each phase in this project exactly once",
+    );
   }
   return repository.reorderPhases(projectId, phaseIds);
 }

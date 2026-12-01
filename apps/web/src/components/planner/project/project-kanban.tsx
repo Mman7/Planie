@@ -1,11 +1,13 @@
 "use client";
 
-import { startTransition, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { format, parseISO } from "date-fns";
 import {
   AlertTriangle,
   ArrowDownWideNarrow,
   ChevronDown,
+  CircleCheck,
+  CircleSlash,
   GripVertical,
   ListFilter,
   Plus,
@@ -36,6 +38,7 @@ import {
 import type { CurrentUser } from "@/lib/auth";
 import type { Project, Task, UpdateTaskPayload } from "@/lib/planner-types";
 import { cn, priorityLabels, taskStatusLabels } from "../view-common";
+import { useClientToday } from "@/hooks/useClientToday";
 
 const BOARD_STATUSES = [
   TaskStatus.Todo,
@@ -50,6 +53,21 @@ const PRIORITY_COLORS: Record<Priority, string> = {
   [Priority.Medium]: "bg-amber-600",
   [Priority.High]: "bg-orange-600",
   [Priority.Urgent]: "bg-red-700",
+};
+
+const CLOSED_CARD_STYLES: Partial<
+  Record<TaskStatus, { surface: string; badge: string; icon: typeof CircleCheck }>
+> = {
+  [TaskStatus.Completed]: {
+    surface: "border-emerald-200 bg-emerald-50/70 dark:border-emerald-900 dark:bg-emerald-950/40",
+    badge: "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/70 dark:text-emerald-200",
+    icon: CircleCheck,
+  },
+  [TaskStatus.Cancelled]: {
+    surface: "border-dashed bg-muted/50",
+    badge: "bg-muted text-muted-foreground",
+    icon: CircleSlash,
+  },
 };
 
 type KanbanColumns = Record<string, Task[]>;
@@ -188,11 +206,11 @@ export function ProjectKanban({
   project: Project;
   tasks: Task[];
   currentUser: CurrentUser | null;
-  onSelectTask: (task: Task) => void;
+  onSelectTask?: (task: Task) => void;
   highlightedTaskId: string | null;
   highlightRequest: number;
-  onAddTask: (status: TaskStatus) => void;
-  onUpdateTask: (task: Task, input: UpdateTaskPayload) => Promise<void>;
+  onAddTask?: (status: TaskStatus) => void;
+  onUpdateTask?: (task: Task, input: UpdateTaskPayload) => Promise<void>;
   onTodoOrderChange: (order: BoardFilters["todoOrder"]) => void;
 }) {
   const derivedColumns = useMemo(
@@ -205,33 +223,40 @@ export function ProjectKanban({
     setBoardDraft({ source: derivedColumns, columns });
   };
   const [expiredHighlightKey, setExpiredHighlightKey] = useState<string | null>(null);
-  const [today, setToday] = useState<string | null>(null);
+  const today = useClientToday();
+  const boardRef = useRef<HTMLElement>(null);
+  const highlightKey = highlightedTaskId?.concat(":", highlightRequest.toString());
+  const visibleHighlightKey =
+    highlightKey !== expiredHighlightKey && containsTask(board, highlightedTaskId)
+      ? highlightKey
+      : undefined;
 
   useEffect(() => {
-    startTransition(() => {
-      setToday(new Date().toISOString().slice(0, 10));
-    });
-  }, []);
-
-  useEffect(() => {
-    if (!highlightedTaskId) return;
-    const highlightKey = highlightedTaskId.concat(":", highlightRequest.toString());
+    if (!visibleHighlightKey) return;
+    const card = boardRef.current?.querySelector('[data-highlighted="true"]');
+    if (!card) return;
+    card.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
     const timeoutId = window.setTimeout(() => {
-      setExpiredHighlightKey(highlightKey);
+      setExpiredHighlightKey(visibleHighlightKey);
     }, 1000);
     return () => {
       window.clearTimeout(timeoutId);
     };
-  }, [highlightRequest, highlightedTaskId]);
+  }, [visibleHighlightKey]);
 
   return (
-    <section className="min-w-0" aria-label={`${project.name} task board`}>
+    <section
+      ref={boardRef}
+      className="flex min-h-0 min-w-0 flex-1 flex-col"
+      aria-label={`${project.name} task board`}
+    >
       <Kanban
         value={board}
         onValueChange={setBoard}
         getItemValue={(task) => task.id}
         restoreOnCancel
         onValueCommit={(nextBoard, meta) => {
+          if (!onUpdateTask) return;
           if (hasFilteredOrder(filters, meta)) {
             void commitFilteredMove(meta, tasks, onUpdateTask, setBoard);
             return;
@@ -241,7 +266,7 @@ export function ProjectKanban({
         role="region"
         aria-label="Task status columns"
         tabIndex={0}
-        className="isolate max-w-full overflow-x-auto overscroll-x-contain rounded-lg pb-3 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="relative isolate min-h-0 max-w-full flex-1 overflow-auto overscroll-contain rounded-lg pb-3 outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         <KanbanBoard className="auto-cols-[min(17rem,86%)] grid-flow-col grid-cols-none grid-rows-[auto] items-start gap-x-4 sm:auto-cols-[max(15rem,calc((100%-1rem)/2))] sm:grid-cols-none lg:auto-cols-[max(15rem,calc((100%-2rem)/3))]">
           {BOARD_STATUSES.map((status) => (
@@ -252,7 +277,7 @@ export function ProjectKanban({
               aria-label={taskStatusLabels[status]}
               className="min-w-0"
             >
-              <div className="mb-1 flex items-center justify-between gap-2">
+              <div className="mb-1 flex min-h-11 items-center justify-between gap-2">
                 <div className="flex shrink-0 items-baseline gap-2 pl-1">
                   <h2 className="text-sm font-semibold">{taskStatusLabels[status]}</h2>
                   <span className="text-sm text-muted-foreground tabular-nums">
@@ -263,18 +288,20 @@ export function ProjectKanban({
                 {status === TaskStatus.Todo && (
                   <TodoOrderMenu value={filters.todoOrder} onChange={onTodoOrderChange} />
                 )}
-                <Button
-                  variant="ghost"
-                  size="icon-xl"
-                  className="text-muted-foreground"
-                  title={`Add task to ${taskStatusLabels[status]}`}
-                  aria-label={`Add task to ${taskStatusLabels[status]}`}
-                  onClick={() => {
-                    onAddTask(status);
-                  }}
-                >
-                  <Plus size={16} />
-                </Button>
+                {onAddTask && (
+                  <Button
+                    variant="ghost"
+                    size="icon-xl"
+                    className="text-muted-foreground"
+                    title={`Add task to ${taskStatusLabels[status]}`}
+                    aria-label={`Add task to ${taskStatusLabels[status]}`}
+                    onClick={() => {
+                      onAddTask(status);
+                    }}
+                  >
+                    <Plus size={16} />
+                  </Button>
+                )}
               </div>
               <KanbanColumnContent value={status} className="min-h-20 gap-3">
                 {board[status].map((task) => (
@@ -285,11 +312,7 @@ export function ProjectKanban({
                     allTasks={tasks}
                     currentUser={currentUser}
                     today={today}
-                    isHighlighted={
-                      highlightedTaskId === task.id &&
-                      expiredHighlightKey !==
-                        highlightedTaskId.concat(":", highlightRequest.toString())
-                    }
+                    isHighlighted={Boolean(visibleHighlightKey) && highlightedTaskId === task.id}
                     onSelect={onSelectTask}
                   />
                 ))}
@@ -312,12 +335,19 @@ export function ProjectKanban({
                 allTasks={tasks}
                 currentUser={currentUser}
                 today={today}
+                isPreview
               />
             ) : null;
           }}
         </KanbanOverlay>
       </Kanban>
     </section>
+  );
+}
+
+function containsTask(board: KanbanColumns, taskId: string | null) {
+  return (
+    taskId !== null && Object.values(board).some((tasks) => tasks.some(({ id }) => id === taskId))
   );
 }
 
@@ -492,6 +522,7 @@ function KanbanTaskCard({
   currentUser,
   today,
   isHighlighted,
+  isPreview,
   onSelect,
 }: {
   task: Task;
@@ -500,12 +531,20 @@ function KanbanTaskCard({
   currentUser: CurrentUser | null;
   today: string | null;
   isHighlighted?: boolean;
+  isPreview?: boolean;
   onSelect?: (task: Task) => void;
 }) {
   const phaseName = project.phases.find((phase) => phase.id === task.phaseId)?.name;
-  const finished = task.status === TaskStatus.Completed || task.status === TaskStatus.Cancelled;
-  const overdue = Boolean(today && task.dueDate && task.dueDate < today && !finished);
+  const closedStyle = CLOSED_CARD_STYLES[task.status];
+  const overdue = Boolean(today && task.dueDate && task.dueDate < today && !closedStyle);
   const blocked = isTaskBlocked(task, project.dependencies, allTasks);
+  const title = (
+    <span
+      className={cn(task.status === TaskStatus.Cancelled && "text-muted-foreground line-through")}
+    >
+      {task.name}
+    </span>
+  );
 
   return (
     <KanbanItem
@@ -513,33 +552,42 @@ function KanbanTaskCard({
       role="presentation"
       tabIndex={-1}
       aria-roledescription={undefined}
-      inert={!onSelect}
+      inert={isPreview}
     >
       <article
+        data-highlighted={isHighlighted}
         className={cn(
           "relative min-w-0 rounded-xl border border-border bg-card px-4 py-3.5 transition-colors hover:border-primary/35 focus-within:border-primary/50",
-          isHighlighted && "border-primary bg-accent ring-2 ring-primary/35",
+          closedStyle?.surface,
+          isHighlighted &&
+            "border-primary bg-accent ring-2 ring-primary/35 dark:border-primary dark:bg-accent",
         )}
       >
-        <h3 className="pr-8">
-          <button
-            type="button"
-            className={cn(
-              "w-full cursor-pointer text-left text-sm font-medium wrap-break-word outline-none after:absolute after:inset-0 after:rounded-xl focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring",
-              finished && "text-muted-foreground line-through",
-            )}
-            onClick={() => onSelect?.(task)}
-          >
-            {task.name}
-          </button>
+        <ClosedTaskBadge status={task.status} />
+        <h3 className={cn("text-sm font-medium wrap-break-word", onSelect && "pr-8")}>
+          {onSelect ? (
+            <button
+              type="button"
+              className="w-full cursor-pointer text-left wrap-break-word outline-none after:absolute after:inset-0 after:rounded-xl focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring"
+              onClick={() => {
+                onSelect(task);
+              }}
+            >
+              {title}
+            </button>
+          ) : (
+            title
+          )}
         </h3>
-        <KanbanItemHandle
-          render={<button type="button" />}
-          className="absolute top-0.5 right-0.5 z-10 grid size-11 touch-none place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-          aria-label={`Drag ${task.name}`}
-        >
-          <GripVertical className="size-4" />
-        </KanbanItemHandle>
+        {onSelect && (
+          <KanbanItemHandle
+            render={<button type="button" />}
+            className="absolute top-0.5 right-0.5 z-10 grid size-11 touch-none place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+            aria-label={`Drag ${task.name}`}
+          >
+            <GripVertical className="size-4" />
+          </KanbanItemHandle>
+        )}
         <TaskCardMeta task={task} blocked={blocked} overdue={overdue} />
         <div className="mt-1 flex min-w-0 flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground empty:hidden">
           {phaseName && <span className="min-w-0 wrap-break-word">{phaseName}</span>}
@@ -549,6 +597,24 @@ function KanbanTaskCard({
         </div>
       </article>
     </KanbanItem>
+  );
+}
+
+function ClosedTaskBadge({ status }: { status: TaskStatus }) {
+  const style = CLOSED_CARD_STYLES[status];
+  if (!style) return null;
+  const Icon = style.icon;
+
+  return (
+    <span
+      className={cn(
+        "mb-1.5 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium",
+        style.badge,
+      )}
+    >
+      <Icon aria-hidden="true" className="size-3.5" />
+      {taskStatusLabels[status]}
+    </span>
   );
 }
 

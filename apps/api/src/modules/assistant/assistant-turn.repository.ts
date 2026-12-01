@@ -40,7 +40,8 @@ export function createAssistantTurnRepository(db: Database) {
             json_extract(original.metadata, '$.projectId'),
             COALESCE(json_extract(original.metadata, '$.turnOptions'), '{}')
           FROM (${userMessage}) AS original
-          WHERE NOT EXISTS (
+          WHERE json_type(original.metadata, '$.projectId') IN ('text', 'null')
+          AND NOT EXISTS (
             SELECT 1 FROM assistant_messages AS reply
             WHERE reply.conversation_id = original.conversation_id
               AND reply.request_id = original.request_id AND reply.role = 'ASSISTANT'

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { readEventStream } from "@repo/shared";
-import { API_URL } from "@/lib/auth";
+import { API_URL, reportSessionExpired } from "@/lib/auth";
 import type { ChatInput } from "./assistant-api";
 
 const messageSchema = z.object({
@@ -33,6 +33,7 @@ export async function sendStreaming(
     body: JSON.stringify(input),
   });
   if (!response.ok) {
+    reportSessionExpired(response);
     failWith(await response.json().catch(() => null));
   }
   if (!response.body) {
