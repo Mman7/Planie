@@ -1,0 +1,30 @@
+appId: com.anonymous.planie
+env:
+  EMAIL: "demo@ai-project-planner.local"
+  PASSWORD: "DemoPlanner123!"
+---
+- launchApp
+- extendedWaitUntil:
+    visible: "Sign in|Settings"
+    timeout: 30000
+- runFlow:
+    when:
+      visible: "Settings"
+    commands:
+      - tapOn: "Settings"
+      - waitForAnimationToEnd
+      - tapOn: "Sign out"
+      - extendedWaitUntil:
+          visible: "Sign in"
+          timeout: 25000
+- assertVisible: "Welcome to Planie"
+- tapOn: "Email"
+- inputText: ${EMAIL}
+- tapOn: "Password"
+- inputText: ${PASSWORD}
+- hideKeyboard
+- tapOn: "Sign in"
+- extendedWaitUntil:
+    visible: "Open Projects to see the work you have access to."
+    timeout: 15000
+- assertVisible: "Projects"

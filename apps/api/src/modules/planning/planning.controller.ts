@@ -11,6 +11,7 @@ import {
   createTaskSchema,
   dependencySchema,
   reorderPhasesSchema,
+  reorderTasksSchema,
   updatePhaseSchema,
   updateTaskSchema,
 } from "./planning.validation";
@@ -90,6 +91,16 @@ export async function deletePhase(c: Context<AppEnv>) {
 export async function listTasks(c: Context<AppEnv>) {
   return c.json(
     successResponse(await service(c).listTasks(await requireUserId(c), id(c, "projectId"))),
+  );
+}
+// Controller function to reorder tasks (and move them between phases) in one request
+export async function reorderTasks(c: Context<AppEnv>) {
+  const input = reorderTasksSchema.parse(await readJson(c));
+  return c.json(
+    successResponse(
+      await service(c).reorderTasks(await requireUserId(c), id(c, "projectId"), input),
+      "Tasks reordered",
+    ),
   );
 }
 // Controller function to create a new task for a given project

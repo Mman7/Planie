@@ -114,6 +114,87 @@ function AssistantComposer({
   );
 }
 
+function ProposalReview({
+  proposal,
+  busy,
+  onReject,
+  onApply,
+}: {
+  proposal: ProjectTransformationResponse;
+  busy: boolean;
+  onReject: () => void;
+  onApply: () => void;
+}) {
+  return (
+    <div className="space-y-2 rounded-lg border border-[#e4dff5] bg-white p-3 text-xs">
+      <p className="font-medium">Review the proposal</p>
+      <p className="text-[#77788a]">{summarizeChanges(proposal.changes)}</p>
+      <div className="max-h-48 space-y-2 overflow-y-auto rounded-md bg-[#f8f7fc] p-2">
+        <p className="text-[10px] font-semibold uppercase tracking-wide text-[#77788a]">
+          Proposed dates
+        </p>
+        {proposal.proposedProject.project.phases.map((phase) => (
+          <div key={`phase-${phase.id ?? phase.name}`} className="flex justify-between gap-3">
+            <span className="min-w-0 truncate">Phase: {phase.name}</span>
+            <span className="shrink-0 text-[#77788a]">
+              {formatProposalDate(phase.startDate)} - {formatProposalDate(phase.dueDate)}
+            </span>
+          </div>
+        ))}
+        {proposal.proposedProject.project.tasks.map((task) => (
+          <div key={`task-${task.id ?? task.title}`} className="flex justify-between gap-3">
+            <span className="min-w-0 truncate">Task: {task.title}</span>
+            <span className="shrink-0 text-[#77788a]">
+              {formatProposalDate(task.startDate)} - {formatProposalDate(task.dueDate)}
+            </span>
+          </div>
+        ))}
+        {proposal.proposedProject.project.newMilestones?.map((item) => (
+          <div key={`${item.title}:${item.dueDate}`} className="flex justify-between gap-3">
+            <span>Milestone: {item.title}</span>
+            <span>{formatProposalDate(item.dueDate)}</span>
+          </div>
+        ))}
+      </div>
+      <details className="rounded-md border border-[#eceaf3] bg-[#fbfbfd]">
+        <summary className="cursor-pointer px-2 py-1.5 text-[10px] font-semibold uppercase tracking-wide text-[#77788a]">
+          AI response debugger
+        </summary>
+        <pre className="max-h-64 overflow-auto border-t border-[#eceaf3] p-2 text-[10px] leading-relaxed text-[#555666]">
+          {JSON.stringify(proposal, null, 2)}
+        </pre>
+      </details>
+      <div className="flex gap-2">
+        <Button size="sm" variant="outline" onClick={onReject} disabled={busy}>
+          Reject
+        </Button>
+        <Button size="sm" onClick={onApply} disabled={busy}>
+          Apply
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function ActionResponseDebugger({
+  action,
+  response,
+}: {
+  action: "confirm" | "reject";
+  response: unknown;
+}) {
+  return (
+    <details className="rounded-lg border border-[#e4e6ed] bg-[#fbfbfd] text-xs">
+      <summary className="cursor-pointer px-3 py-2 font-medium text-[#77788a]">
+        Last {action} response debugger
+      </summary>
+      <pre className="max-h-64 overflow-auto border-t border-[#e4e6ed] p-3 text-[10px] leading-relaxed text-[#555666]">
+        {JSON.stringify(response, null, 2)}
+      </pre>
+    </details>
+  );
+}
+
 export function AssistantPanel({ project, onClose }: { project: Project; onClose: () => void }) {
   const { refreshProjects } = usePlannerLayout();
   const [input, setInput] = useState("");
@@ -204,63 +285,15 @@ export function AssistantPanel({ project, onClose }: { project: Project; onClose
           </div>
         ))}
         {pending && (
-          <div className="space-y-2 rounded-lg border border-[#e4dff5] bg-white p-3 text-xs">
-            <p className="font-medium">Review the proposal</p>
-            <p className="text-[#77788a]">{summarizeChanges(pending.changes)}</p>
-            <div className="max-h-48 space-y-2 overflow-y-auto rounded-md bg-[#f8f7fc] p-2">
-              <p className="text-[10px] font-semibold uppercase tracking-wide text-[#77788a]">
-                Proposed dates
-              </p>
-              {pending.proposedProject.project.phases.map((phase) => (
-                <div key={`phase-${phase.id ?? phase.name}`} className="flex justify-between gap-3">
-                  <span className="min-w-0 truncate">Phase: {phase.name}</span>
-                  <span className="shrink-0 text-[#77788a]">
-                    {formatProposalDate(phase.startDate)} - {formatProposalDate(phase.dueDate)}
-                  </span>
-                </div>
-              ))}
-              {pending.proposedProject.project.tasks.map((task) => (
-                <div key={`task-${task.id ?? task.title}`} className="flex justify-between gap-3">
-                  <span className="min-w-0 truncate">Task: {task.title}</span>
-                  <span className="shrink-0 text-[#77788a]">
-                    {formatProposalDate(task.startDate)} - {formatProposalDate(task.dueDate)}
-                  </span>
-                </div>
-              ))}
-              {pending.proposedProject.project.newMilestones?.map((item) => (
-                <div key={`${item.title}:${item.dueDate}`} className="flex justify-between gap-3">
-                  <span>Milestone: {item.title}</span>
-                  <span>{formatProposalDate(item.dueDate)}</span>
-                </div>
-              ))}
-            </div>
-            <details className="rounded-md border border-[#eceaf3] bg-[#fbfbfd]">
-              <summary className="cursor-pointer px-2 py-1.5 text-[10px] font-semibold uppercase tracking-wide text-[#77788a]">
-                AI response debugger
-              </summary>
-              <pre className="max-h-64 overflow-auto border-t border-[#eceaf3] p-2 text-[10px] leading-relaxed text-[#555666]">
-                {JSON.stringify(pending, null, 2)}
-              </pre>
-            </details>
-            <div className="flex gap-2">
-              <Button size="sm" variant="outline" onClick={() => void reject()} disabled={busy}>
-                Reject
-              </Button>
-              <Button size="sm" onClick={() => void apply()} disabled={busy}>
-                Apply
-              </Button>
-            </div>
-          </div>
+          <ProposalReview
+            proposal={pending}
+            busy={busy}
+            onReject={() => void reject()}
+            onApply={() => void apply()}
+          />
         )}
         {lastActionResponse && (
-          <details className="rounded-lg border border-[#e4e6ed] bg-[#fbfbfd] text-xs">
-            <summary className="cursor-pointer px-3 py-2 font-medium text-[#77788a]">
-              Last {lastActionResponse.action} response debugger
-            </summary>
-            <pre className="max-h-64 overflow-auto border-t border-[#e4e6ed] p-3 text-[10px] leading-relaxed text-[#555666]">
-              {JSON.stringify(lastActionResponse.response, null, 2)}
-            </pre>
-          </details>
+          <ActionResponseDebugger {...lastActionResponse} />
         )}
         {QUICK_ACTIONS.map((action) => (
           <Button

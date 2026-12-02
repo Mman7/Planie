@@ -13,6 +13,7 @@ planningRoutes.patch(`${PHASE_PATH}/:phaseId`, controller.updatePhase);
 planningRoutes.delete(`${PHASE_PATH}/:phaseId`, controller.deletePhase);
 planningRoutes.get(TASK_PATH, controller.listTasks);
 planningRoutes.post(TASK_PATH, controller.createTask);
+planningRoutes.patch(`${TASK_PATH}/reorder`, controller.reorderTasks);
 planningRoutes.get(`${TASK_PATH}/:taskId`, controller.getTask);
 planningRoutes.patch(`${TASK_PATH}/:taskId`, controller.updateTask);
 planningRoutes.delete(`${TASK_PATH}/:taskId`, controller.deleteTask);

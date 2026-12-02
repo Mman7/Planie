@@ -90,6 +90,12 @@ Web default URL: <http://localhost:3000>
 
 API health check: <http://localhost:8787/api/health>
 
+## Planie Mobile
+
+The Android and iOS app in `apps/mobile` uses Expo, React Native, TypeScript, Expo Router and NativeWind. It connects to the existing Hono API and uses Better Auth for email and password sessions.
+
+Run `pnpm dev:mobile` from the repository root to start Metro. See the [mobile setup guide](docs/development/MOBILE_SETUP.md) for installation, development builds, device networking and verification.
+
 ## Common Commands
 
 ```bash

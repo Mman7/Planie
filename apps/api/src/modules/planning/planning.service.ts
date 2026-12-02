@@ -6,6 +6,7 @@ import { createPlanningRepository } from "./planning.repository";
 import type {
   CreatePhaseInput,
   CreateTaskInput,
+  ReorderTasksInput,
   UpdatePhaseInput,
   UpdateTaskInput,
 } from "./planning.validation";
@@ -37,6 +38,8 @@ export function createPlanningService(database: Database) {
       deletePhase(repository(ownerId), ownerId, projectId, phaseId),
     listTasks: (ownerId: string, projectId: string) =>
       listTasks(repository(ownerId), ownerId, projectId),
+    reorderTasks: (ownerId: string, projectId: string, input: ReorderTasksInput) =>
+      reorderTasks(repository(ownerId), ownerId, projectId, input),
     createTask: (ownerId: string, projectId: string, input: CreateTaskInput) =>
       createTask(repository(ownerId), ownerId, projectId, input),
     getTask: (ownerId: string, projectId: string, taskId: string) =>
@@ -186,6 +189,60 @@ async function reorderPhases(
     );
   }
   return repository.reorderPhases(projectId, phaseIds);
+}
+
+function assertUniqueTaskGroups(groups: ReorderTasksInput["groups"], taskIds: string[]) {
+  const phaseKeys = groups.map((group) => group.phaseId);
+  if (new Set(phaseKeys).size !== phaseKeys.length || new Set(taskIds).size !== taskIds.length) {
+    throw new ConflictError("INVALID_TASK_ORDER", "Each phase group and task may appear only once");
+  }
+}
+
+// Validates the full target order of the affected phases; dates and status are not touched
+async function reorderTasks(
+  repository: PlanningRepository,
+  ownerId: string,
+  projectId: string,
+  input: ReorderTasksInput,
+) {
+  await ensureProject(repository, ownerId, projectId, true);
+  const { groups } = input;
+  const taskIds = groups.flatMap((group) => group.taskIds);
+  assertUniqueTaskGroups(groups, taskIds);
+
+  const [phaseList, taskList] = await Promise.all([
+    repository.listPhases(projectId),
+    repository.listTasks(projectId),
+  ]);
+  const phaseIds = new Set(phaseList.map((phase) => phase.id));
+  const taskIdSet = new Set(taskList.map((task) => task.id));
+  const outsideProject =
+    groups.some((group) => group.phaseId !== null && !phaseIds.has(group.phaseId)) ||
+    taskIds.some((taskId) => !taskIdSet.has(taskId));
+  if (outsideProject) {
+    throw new ConflictError("INVALID_TASK_ORDER", "Tasks and phases must belong to this project");
+  }
+
+  const affected = new Set(groups.map((group) => group.phaseId));
+  const listed = new Set(taskIds);
+  const silentlyDetached = taskList.some(
+    (task) => affected.has(task.phaseId ?? null) && !listed.has(task.id),
+  );
+  if (silentlyDetached) {
+    throw new ConflictError(
+      "INVALID_TASK_ORDER",
+      "Include every task from the affected phases; tasks cannot be removed silently",
+    );
+  }
+
+  const updates = groups.flatMap((group) =>
+    group.taskIds.map((taskId, index) => ({
+      id: taskId,
+      phaseId: group.phaseId,
+      position: index,
+    })),
+  );
+  return repository.reorderTasks(projectId, updates);
 }
 
 async function deletePhase(

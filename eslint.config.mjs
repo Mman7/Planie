@@ -92,6 +92,10 @@ export default defineConfig([
     "scripts/generate-postman-collection.mjs",
     "**/node_modules/**",
     "**/.next/**",
+    "apps/mobile/.expo/**",
+    "apps/mobile/android/**",
+    "apps/mobile/ios/**",
+    "apps/mobile/expo-env.d.ts",
     "**/.wrangler/**",
     "**/out/**",
     "**/build/**",
@@ -129,6 +133,14 @@ export default defineConfig([
       ...codeQualityRules,
 
       "no-unused-vars": ["error", unusedVarsOptions],
+    },
+  },
+
+  {
+    files: ["apps/mobile/*.config.{js,cjs}"],
+    languageOptions: {
+      sourceType: "commonjs",
+      globals: { __dirname: "readonly" },
     },
   },
 

@@ -38,13 +38,8 @@
         "header": [],
         "url": {
           "raw": "{{baseUrl}}/api/health",
-          "host": [
-            "{{baseUrl}}"
-          ],
-          "path": [
-            "api",
-            "health"
-          ]
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "health"]
         }
       }
     },
@@ -60,15 +55,8 @@
         ],
         "url": {
           "raw": "{{baseUrl}}/api/auth/sign-up/email",
-          "host": [
-            "{{baseUrl}}"
-          ],
-          "path": [
-            "api",
-            "auth",
-            "sign-up",
-            "email"
-          ]
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "auth", "sign-up", "email"]
         },
         "body": {
           "mode": "raw",
@@ -93,15 +81,8 @@
         ],
         "url": {
           "raw": "{{baseUrl}}/api/auth/sign-in/email",
-          "host": [
-            "{{baseUrl}}"
-          ],
-          "path": [
-            "api",
-            "auth",
-            "sign-in",
-            "email"
-          ]
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "auth", "sign-in", "email"]
         },
         "body": {
           "mode": "raw",
@@ -121,14 +102,8 @@
         "header": [],
         "url": {
           "raw": "{{baseUrl}}/api/auth/sign-out",
-          "host": [
-            "{{baseUrl}}"
-          ],
-          "path": [
-            "api",
-            "auth",
-            "sign-out"
-          ]
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "auth", "sign-out"]
         }
       }
     },
@@ -139,14 +114,8 @@
         "header": [],
         "url": {
           "raw": "{{baseUrl}}/api/auth/me",
-          "host": [
-            "{{baseUrl}}"
-          ],
-          "path": [
-            "api",
-            "auth",
-            "me"
-          ]
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "auth", "me"]
         }
       }
     },
@@ -157,14 +126,8 @@
         "header": [],
         "url": {
           "raw": "{{baseUrl}}/api/auth/*",
-          "host": [
-            "{{baseUrl}}"
-          ],
-          "path": [
-            "api",
-            "auth",
-            "*"
-          ]
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "auth", "*"]
         }
       }
     },
@@ -175,14 +138,8 @@
         "header": [],
         "url": {
           "raw": "{{baseUrl}}/api/auth/*",
-          "host": [
-            "{{baseUrl}}"
-          ],
-          "path": [
-            "api",
-            "auth",
-            "*"
-          ]
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "auth", "*"]
         }
       }
     },
@@ -193,13 +150,8 @@
         "header": [],
         "url": {
           "raw": "{{baseUrl}}/api/projects",
-          "host": [
-            "{{baseUrl}}"
-          ],
-          "path": [
-            "api",
-            "projects"
-          ]
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "projects"]
         }
       }
     },
@@ -215,13 +167,8 @@
         ],
         "url": {
           "raw": "{{baseUrl}}/api/projects",
-          "host": [
-            "{{baseUrl}}"
-          ],
-          "path": [
-            "api",
-            "projects"
-          ]
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "projects"]
         },
         "body": {
           "mode": "raw",
@@ -241,14 +188,8 @@
         "header": [],
         "url": {
           "raw": "{{baseUrl}}/api/projects/{{projectId}}",
-          "host": [
-            "{{baseUrl}}"
-          ],
-          "path": [
-            "api",
-            "projects",
-            "{{projectId}}"
-          ]
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "projects", "{{projectId}}"]
         }
       }
     },
@@ -264,14 +205,8 @@
         ],
         "url": {
           "raw": "{{baseUrl}}/api/projects/{{projectId}}",
-          "host": [
-            "{{baseUrl}}"
-          ],
-          "path": [
-            "api",
-            "projects",
-            "{{projectId}}"
-          ]
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "projects", "{{projectId}}"]
         },
         "body": {
           "mode": "raw",
@@ -291,14 +226,8 @@
         "header": [],
         "url": {
           "raw": "{{baseUrl}}/api/projects/{{projectId}}",
-          "host": [
-            "{{baseUrl}}"
-          ],
-          "path": [
-            "api",
-            "projects",
-            "{{projectId}}"
-          ]
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "projects", "{{projectId}}"]
         }
       }
     },
@@ -309,16 +238,8 @@
         "header": [],
         "url": {
           "raw": "{{baseUrl}}/api/projects/{{projectId}}/ai/transform",
-          "host": [
-            "{{baseUrl}}"
-          ],
-          "path": [
-            "api",
-            "projects",
-            "{{projectId}}",
-            "ai",
-            "transform"
-          ]
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "projects", "{{projectId}}", "ai", "transform"]
         }
       }
     },
@@ -329,17 +250,8 @@
         "header": [],
         "url": {
           "raw": "{{baseUrl}}/api/projects/{{projectId}}/ai/transform/confirm",
-          "host": [
-            "{{baseUrl}}"
-          ],
-          "path": [
-            "api",
-            "projects",
-            "{{projectId}}",
-            "ai",
-            "transform",
-            "confirm"
-          ]
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "projects", "{{projectId}}", "ai", "transform", "confirm"]
         }
       }
     },
@@ -350,17 +262,8 @@
         "header": [],
         "url": {
           "raw": "{{baseUrl}}/api/projects/{{projectId}}/ai/transform/reject",
-          "host": [
-            "{{baseUrl}}"
-          ],
-          "path": [
-            "api",
-            "projects",
-            "{{projectId}}",
-            "ai",
-            "transform",
-            "reject"
-          ]
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "projects", "{{projectId}}", "ai", "transform", "reject"]
         }
       }
     },
@@ -371,15 +274,8 @@
         "header": [],
         "url": {
           "raw": "{{baseUrl}}/api/projects/{{projectId}}/phases",
-          "host": [
-            "{{baseUrl}}"
-          ],
-          "path": [
-            "api",
-            "projects",
-            "{{projectId}}",
-            "phases"
-          ]
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "projects", "{{projectId}}", "phases"]
         }
       }
     },
@@ -395,15 +291,8 @@
         ],
         "url": {
           "raw": "{{baseUrl}}/api/projects/{{projectId}}/phases",
-          "host": [
-            "{{baseUrl}}"
-          ],
-          "path": [
-            "api",
-            "projects",
-            "{{projectId}}",
-            "phases"
-          ]
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "projects", "{{projectId}}", "phases"]
         },
         "body": {
           "mode": "raw",
@@ -428,16 +317,8 @@
         ],
         "url": {
           "raw": "{{baseUrl}}/api/projects/{{projectId}}/phases/reorder",
-          "host": [
-            "{{baseUrl}}"
-          ],
-          "path": [
-            "api",
-            "projects",
-            "{{projectId}}",
-            "phases",
-            "reorder"
-          ]
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "projects", "{{projectId}}", "phases", "reorder"]
         },
         "body": {
           "mode": "raw",
@@ -457,16 +338,8 @@
         "header": [],
         "url": {
           "raw": "{{baseUrl}}/api/projects/{{projectId}}/phases/{{phaseId}}",
-          "host": [
-            "{{baseUrl}}"
-          ],
-          "path": [
-            "api",
-            "projects",
-            "{{projectId}}",
-            "phases",
-            "{{phaseId}}"
-          ]
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "projects", "{{projectId}}", "phases", "{{phaseId}}"]
         }
       }
     },
@@ -482,16 +355,8 @@
         ],
         "url": {
           "raw": "{{baseUrl}}/api/projects/{{projectId}}/phases/{{phaseId}}",
-          "host": [
-            "{{baseUrl}}"
-          ],
-          "path": [
-            "api",
-            "projects",
-            "{{projectId}}",
-            "phases",
-            "{{phaseId}}"
-          ]
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "projects", "{{projectId}}", "phases", "{{phaseId}}"]
         },
         "body": {
           "mode": "raw",
@@ -511,16 +376,8 @@
         "header": [],
         "url": {
           "raw": "{{baseUrl}}/api/projects/{{projectId}}/phases/{{phaseId}}",
-          "host": [
-            "{{baseUrl}}"
-          ],
-          "path": [
-            "api",
-            "projects",
-            "{{projectId}}",
-            "phases",
-            "{{phaseId}}"
-          ]
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "projects", "{{projectId}}", "phases", "{{phaseId}}"]
         }
       }
     },
@@ -531,15 +388,8 @@
         "header": [],
         "url": {
           "raw": "{{baseUrl}}/api/projects/{{projectId}}/tasks",
-          "host": [
-            "{{baseUrl}}"
-          ],
-          "path": [
-            "api",
-            "projects",
-            "{{projectId}}",
-            "tasks"
-          ]
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "projects", "{{projectId}}", "tasks"]
         }
       }
     },
@@ -555,15 +405,8 @@
         ],
         "url": {
           "raw": "{{baseUrl}}/api/projects/{{projectId}}/tasks",
-          "host": [
-            "{{baseUrl}}"
-          ],
-          "path": [
-            "api",
-            "projects",
-            "{{projectId}}",
-            "tasks"
-          ]
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "projects", "{{projectId}}", "tasks"]
         },
         "body": {
           "mode": "raw",
@@ -583,16 +426,8 @@
         "header": [],
         "url": {
           "raw": "{{baseUrl}}/api/projects/{{projectId}}/tasks/{{taskId}}",
-          "host": [
-            "{{baseUrl}}"
-          ],
-          "path": [
-            "api",
-            "projects",
-            "{{projectId}}",
-            "tasks",
-            "{{taskId}}"
-          ]
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "projects", "{{projectId}}", "tasks", "{{taskId}}"]
         }
       }
     },
@@ -608,16 +443,8 @@
         ],
         "url": {
           "raw": "{{baseUrl}}/api/projects/{{projectId}}/tasks/{{taskId}}",
-          "host": [
-            "{{baseUrl}}"
-          ],
-          "path": [
-            "api",
-            "projects",
-            "{{projectId}}",
-            "tasks",
-            "{{taskId}}"
-          ]
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "projects", "{{projectId}}", "tasks", "{{taskId}}"]
         },
         "body": {
           "mode": "raw",
@@ -637,16 +464,8 @@
         "header": [],
         "url": {
           "raw": "{{baseUrl}}/api/projects/{{projectId}}/tasks/{{taskId}}",
-          "host": [
-            "{{baseUrl}}"
-          ],
-          "path": [
-            "api",
-            "projects",
-            "{{projectId}}",
-            "tasks",
-            "{{taskId}}"
-          ]
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "projects", "{{projectId}}", "tasks", "{{taskId}}"]
         }
       }
     },
@@ -662,15 +481,8 @@
         ],
         "url": {
           "raw": "{{baseUrl}}/api/projects/{{projectId}}/dependencies",
-          "host": [
-            "{{baseUrl}}"
-          ],
-          "path": [
-            "api",
-            "projects",
-            "{{projectId}}",
-            "dependencies"
-          ]
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "projects", "{{projectId}}", "dependencies"]
         },
         "body": {
           "mode": "raw",
@@ -695,17 +507,8 @@
         ],
         "url": {
           "raw": "{{baseUrl}}/api/projects/{{projectId}}/tasks/{{taskId}}/dependencies",
-          "host": [
-            "{{baseUrl}}"
-          ],
-          "path": [
-            "api",
-            "projects",
-            "{{projectId}}",
-            "tasks",
-            "{{taskId}}",
-            "dependencies"
-          ]
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "projects", "{{projectId}}", "tasks", "{{taskId}}", "dependencies"]
         },
         "body": {
           "mode": "raw",
@@ -730,17 +533,8 @@
         ],
         "url": {
           "raw": "{{baseUrl}}/api/projects/{{projectId}}/tasks/{{taskId}}/dependencies",
-          "host": [
-            "{{baseUrl}}"
-          ],
-          "path": [
-            "api",
-            "projects",
-            "{{projectId}}",
-            "tasks",
-            "{{taskId}}",
-            "dependencies"
-          ]
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "projects", "{{projectId}}", "tasks", "{{taskId}}", "dependencies"]
         },
         "body": {
           "mode": "raw",
@@ -765,14 +559,8 @@
         ],
         "url": {
           "raw": "{{baseUrl}}/api/ai/playground",
-          "host": [
-            "{{baseUrl}}"
-          ],
-          "path": [
-            "api",
-            "ai",
-            "playground"
-          ]
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "ai", "playground"]
         },
         "body": {
           "mode": "raw",

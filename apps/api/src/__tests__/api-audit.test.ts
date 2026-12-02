@@ -129,6 +129,46 @@ describe("HTTP request boundaries", () => {
     await expect(oversized.json()).resolves.toMatchObject({ error: { code: "REQUEST_TOO_LARGE" } });
   });
 
+  it("accepts the Planie Expo session lifecycle while rejecting disallowed origins", async () => {
+    const expoHeaders = { "expo-origin": "planie://", "Content-Type": "application/json" };
+    const email = "audit-mobile@example.test";
+    const password = "fixture-only-Password123!";
+    const registration = await request("/api/auth/sign-up/email", {
+      method: "POST",
+      headers: expoHeaders,
+      body: JSON.stringify({ name: "Mobile fixture", email, password }),
+    });
+    expect(registration.status, await registration.text()).toBe(200);
+
+    const login = await request("/api/auth/sign-in/email", {
+      method: "POST",
+      headers: expoHeaders,
+      body: JSON.stringify({ email, password }),
+    });
+    expect(login.status, await login.text()).toBe(200);
+    const cookie = login.headers
+      .getSetCookie()
+      .map((value) => value.split(";")[0])
+      .join("; ");
+    expect(cookie).not.toBe("");
+    const authenticated = { ...expoHeaders, Cookie: cookie };
+    const current = await request("/api/auth/get-session", { headers: authenticated });
+    await expect(current.json()).resolves.toMatchObject({ user: { email } });
+
+    const signOutPath = "/api/auth/sign-out";
+    for (const headers of [
+      { ...authenticated, "expo-origin": "other-app://" },
+      { ...authenticated, Origin: "http://untrusted.test" },
+      { ...authenticated, "Sec-Fetch-Site": "cross-site" },
+    ]) {
+      expect((await request(signOutPath, { method: "POST", headers })).status).toBe(403);
+    }
+
+    const logout = await request(signOutPath, { method: "POST", headers: authenticated });
+    expect(logout.status, await logout.text()).toBe(200);
+    expect((await request("/api/auth/me", { headers: { Cookie: cookie } })).status).toBe(401);
+  });
+
   it("invalidates the authenticated session on sign-out", async () => {
     const cookie = await register("audit-signout@example.test");
     const headers = { Cookie: cookie, Origin: APP_ORIGIN };

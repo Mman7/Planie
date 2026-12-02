@@ -6,3 +6,7 @@ coverage
 .wrangler
 .drizzle
 pnpm-lock.yaml
+/apps/mobile/.expo/
+/apps/mobile/android/
+/apps/mobile/ios/
+/apps/mobile/expo-env.d.ts

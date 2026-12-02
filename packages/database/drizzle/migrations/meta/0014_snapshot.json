@@ -105,12 +105,8 @@
           "name": "account_user_id_user_id_fk",
           "tableFrom": "account",
           "tableTo": "user",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -182,9 +178,7 @@
       "indexes": {
         "session_token_idx": {
           "name": "session_token_idx",
-          "columns": [
-            "token"
-          ],
+          "columns": ["token"],
           "isUnique": true
         }
       },
@@ -193,12 +187,8 @@
           "name": "session_user_id_user_id_fk",
           "tableFrom": "session",
           "tableTo": "user",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -263,9 +253,7 @@
       "indexes": {
         "user_email_idx": {
           "name": "user_email_idx",
-          "columns": [
-            "email"
-          ],
+          "columns": ["email"],
           "isUnique": true
         }
       },
@@ -323,10 +311,7 @@
       "indexes": {
         "verification_identifier_value_idx": {
           "name": "verification_identifier_value_idx",
-          "columns": [
-            "identifier",
-            "value"
-          ],
+          "columns": ["identifier", "value"],
           "isUnique": true
         }
       },
@@ -384,9 +369,7 @@
       "indexes": {
         "comments_task_idx": {
           "name": "comments_task_idx",
-          "columns": [
-            "task_id"
-          ],
+          "columns": ["task_id"],
           "isUnique": false
         }
       },
@@ -395,12 +378,8 @@
           "name": "comments_task_id_tasks_id_fk",
           "tableFrom": "comments",
           "tableTo": "tasks",
-          "columnsFrom": [
-            "task_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["task_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -408,12 +387,8 @@
           "name": "comments_user_id_user_id_fk",
           "tableFrom": "comments",
           "tableTo": "user",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -464,9 +439,7 @@
       "indexes": {
         "labels_project_idx": {
           "name": "labels_project_idx",
-          "columns": [
-            "project_id"
-          ],
+          "columns": ["project_id"],
           "isUnique": false
         }
       },
@@ -475,12 +448,8 @@
           "name": "labels_project_id_projects_id_fk",
           "tableFrom": "labels",
           "tableTo": "projects",
-          "columnsFrom": [
-            "project_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["project_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -553,9 +522,7 @@
       "indexes": {
         "milestones_project_idx": {
           "name": "milestones_project_idx",
-          "columns": [
-            "project_id"
-          ],
+          "columns": ["project_id"],
           "isUnique": false
         }
       },
@@ -564,12 +531,8 @@
           "name": "milestones_project_id_projects_id_fk",
           "tableFrom": "milestones",
           "tableTo": "projects",
-          "columnsFrom": [
-            "project_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["project_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -657,10 +620,7 @@
       "indexes": {
         "phases_project_position_idx": {
           "name": "phases_project_position_idx",
-          "columns": [
-            "project_id",
-            "position"
-          ],
+          "columns": ["project_id", "position"],
           "isUnique": false
         }
       },
@@ -669,12 +629,8 @@
           "name": "phases_project_id_projects_id_fk",
           "tableFrom": "phases",
           "tableTo": "projects",
-          "columnsFrom": [
-            "project_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["project_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -784,9 +740,7 @@
       "indexes": {
         "project_ai_proposals_expiry_idx": {
           "name": "project_ai_proposals_expiry_idx",
-          "columns": [
-            "expires_at"
-          ],
+          "columns": ["expires_at"],
           "isUnique": false
         }
       },
@@ -795,12 +749,8 @@
           "name": "project_ai_proposals_project_id_projects_id_fk",
           "tableFrom": "project_ai_proposals",
           "tableTo": "projects",
-          "columnsFrom": [
-            "project_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["project_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -808,12 +758,8 @@
           "name": "project_ai_proposals_owner_id_user_id_fk",
           "tableFrom": "project_ai_proposals",
           "tableTo": "user",
-          "columnsFrom": [
-            "owner_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["owner_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -864,9 +810,7 @@
       "indexes": {
         "project_templates_owner_idx": {
           "name": "project_templates_owner_idx",
-          "columns": [
-            "owner_id"
-          ],
+          "columns": ["owner_id"],
           "isUnique": false
         }
       },
@@ -875,12 +819,8 @@
           "name": "project_templates_owner_id_user_id_fk",
           "tableFrom": "project_templates",
           "tableTo": "user",
-          "columnsFrom": [
-            "owner_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["owner_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -1004,17 +944,12 @@
       "indexes": {
         "projects_owner_idx": {
           "name": "projects_owner_idx",
-          "columns": [
-            "owner_id"
-          ],
+          "columns": ["owner_id"],
           "isUnique": false
         },
         "projects_status_idx": {
           "name": "projects_status_idx",
-          "columns": [
-            "owner_id",
-            "status"
-          ],
+          "columns": ["owner_id", "status"],
           "isUnique": false
         }
       },
@@ -1023,12 +958,8 @@
           "name": "projects_owner_id_user_id_fk",
           "tableFrom": "projects",
           "tableTo": "user",
-          "columnsFrom": [
-            "owner_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["owner_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -1072,24 +1003,17 @@
       "indexes": {
         "task_dependencies_task_idx": {
           "name": "task_dependencies_task_idx",
-          "columns": [
-            "task_id"
-          ],
+          "columns": ["task_id"],
           "isUnique": false
         },
         "task_dependencies_prerequisite_idx": {
           "name": "task_dependencies_prerequisite_idx",
-          "columns": [
-            "depends_on_task_id"
-          ],
+          "columns": ["depends_on_task_id"],
           "isUnique": false
         },
         "task_dependencies_pair_idx": {
           "name": "task_dependencies_pair_idx",
-          "columns": [
-            "task_id",
-            "depends_on_task_id"
-          ],
+          "columns": ["task_id", "depends_on_task_id"],
           "isUnique": true
         }
       },
@@ -1098,12 +1022,8 @@
           "name": "task_dependencies_task_id_tasks_id_fk",
           "tableFrom": "task_dependencies",
           "tableTo": "tasks",
-          "columnsFrom": [
-            "task_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["task_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -1111,12 +1031,8 @@
           "name": "task_dependencies_depends_on_task_id_tasks_id_fk",
           "tableFrom": "task_dependencies",
           "tableTo": "tasks",
-          "columnsFrom": [
-            "depends_on_task_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["depends_on_task_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -1146,16 +1062,12 @@
       "indexes": {
         "task_labels_task_idx": {
           "name": "task_labels_task_idx",
-          "columns": [
-            "task_id"
-          ],
+          "columns": ["task_id"],
           "isUnique": false
         },
         "task_labels_label_idx": {
           "name": "task_labels_label_idx",
-          "columns": [
-            "label_id"
-          ],
+          "columns": ["label_id"],
           "isUnique": false
         }
       },
@@ -1164,12 +1076,8 @@
           "name": "task_labels_task_id_tasks_id_fk",
           "tableFrom": "task_labels",
           "tableTo": "tasks",
-          "columnsFrom": [
-            "task_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["task_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -1177,12 +1085,8 @@
           "name": "task_labels_label_id_labels_id_fk",
           "tableFrom": "task_labels",
           "tableTo": "labels",
-          "columnsFrom": [
-            "label_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["label_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -1240,9 +1144,7 @@
       "indexes": {
         "task_time_entries_task_idx": {
           "name": "task_time_entries_task_idx",
-          "columns": [
-            "task_id"
-          ],
+          "columns": ["task_id"],
           "isUnique": false
         }
       },
@@ -1251,12 +1153,8 @@
           "name": "task_time_entries_task_id_tasks_id_fk",
           "tableFrom": "task_time_entries",
           "tableTo": "tasks",
-          "columnsFrom": [
-            "task_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["task_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -1264,12 +1162,8 @@
           "name": "task_time_entries_user_id_user_id_fk",
           "tableFrom": "task_time_entries",
           "tableTo": "user",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"
         }
@@ -1400,33 +1294,22 @@
       "indexes": {
         "tasks_project_idx": {
           "name": "tasks_project_idx",
-          "columns": [
-            "project_id"
-          ],
+          "columns": ["project_id"],
           "isUnique": false
         },
         "tasks_project_status_idx": {
           "name": "tasks_project_status_idx",
-          "columns": [
-            "project_id",
-            "status"
-          ],
+          "columns": ["project_id", "status"],
           "isUnique": false
         },
         "tasks_project_phase_idx": {
           "name": "tasks_project_phase_idx",
-          "columns": [
-            "project_id",
-            "phase_id"
-          ],
+          "columns": ["project_id", "phase_id"],
           "isUnique": false
         },
         "tasks_due_date_idx": {
           "name": "tasks_due_date_idx",
-          "columns": [
-            "project_id",
-            "due_date"
-          ],
+          "columns": ["project_id", "due_date"],
           "isUnique": false
         }
       },
@@ -1435,12 +1318,8 @@
           "name": "tasks_project_id_projects_id_fk",
           "tableFrom": "tasks",
           "tableTo": "projects",
-          "columnsFrom": [
-            "project_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["project_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -1448,12 +1327,8 @@
           "name": "tasks_phase_id_phases_id_fk",
           "tableFrom": "tasks",
           "tableTo": "phases",
-          "columnsFrom": [
-            "phase_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["phase_id"],
+          "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"
         },
@@ -1461,12 +1336,8 @@
           "name": "tasks_assignee_id_user_id_fk",
           "tableFrom": "tasks",
           "tableTo": "user",
-          "columnsFrom": [
-            "assignee_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["assignee_id"],
+          "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"
         }
@@ -1520,22 +1391,15 @@
           "name": "assistant_conversation_summaries_conversation_id_assistant_conversations_id_fk",
           "tableFrom": "assistant_conversation_summaries",
           "tableTo": "assistant_conversations",
-          "columnsFrom": [
-            "conversation_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["conversation_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {
         "assistant_conversation_summaries_conversation_id_project_scope_pk": {
-          "columns": [
-            "conversation_id",
-            "project_scope"
-          ],
+          "columns": ["conversation_id", "project_scope"],
           "name": "assistant_conversation_summaries_conversation_id_project_scope_pk"
         }
       },
@@ -1591,17 +1455,12 @@
       "indexes": {
         "assistant_conversations_user_updated_idx": {
           "name": "assistant_conversations_user_updated_idx",
-          "columns": [
-            "user_id",
-            "updated_at"
-          ],
+          "columns": ["user_id", "updated_at"],
           "isUnique": false
         },
         "assistant_conversations_project_idx": {
           "name": "assistant_conversations_project_idx",
-          "columns": [
-            "project_id"
-          ],
+          "columns": ["project_id"],
           "isUnique": false
         }
       },
@@ -1610,12 +1469,8 @@
           "name": "assistant_conversations_user_id_user_id_fk",
           "tableFrom": "assistant_conversations",
           "tableTo": "user",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -1623,12 +1478,8 @@
           "name": "assistant_conversations_project_id_projects_id_fk",
           "tableFrom": "assistant_conversations",
           "tableTo": "projects",
-          "columnsFrom": [
-            "project_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["project_id"],
+          "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"
         }
@@ -1700,20 +1551,12 @@
       "indexes": {
         "assistant_messages_history_idx": {
           "name": "assistant_messages_history_idx",
-          "columns": [
-            "conversation_id",
-            "created_at",
-            "id"
-          ],
+          "columns": ["conversation_id", "created_at", "id"],
           "isUnique": false
         },
         "assistant_messages_request_role_idx": {
           "name": "assistant_messages_request_role_idx",
-          "columns": [
-            "conversation_id",
-            "request_id",
-            "role"
-          ],
+          "columns": ["conversation_id", "request_id", "role"],
           "isUnique": true
         }
       },
@@ -1722,12 +1565,8 @@
           "name": "assistant_messages_conversation_id_assistant_conversations_id_fk",
           "tableFrom": "assistant_messages",
           "tableTo": "assistant_conversations",
-          "columnsFrom": [
-            "conversation_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["conversation_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -1778,10 +1617,7 @@
       "indexes": {
         "assistant_tool_calls_message_idx": {
           "name": "assistant_tool_calls_message_idx",
-          "columns": [
-            "message_id",
-            "id"
-          ],
+          "columns": ["message_id", "id"],
           "isUnique": false
         }
       },
@@ -1790,12 +1626,8 @@
           "name": "assistant_tool_calls_message_id_assistant_messages_id_fk",
           "tableFrom": "assistant_tool_calls",
           "tableTo": "assistant_messages",
-          "columnsFrom": [
-            "message_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["message_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -1849,12 +1681,8 @@
           "name": "assistant_turn_leases_message_id_assistant_messages_id_fk",
           "tableFrom": "assistant_turn_leases",
           "tableTo": "assistant_messages",
-          "columnsFrom": [
-            "message_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["message_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -1950,9 +1778,7 @@
       "indexes": {
         "project_invitations_project_idx": {
           "name": "project_invitations_project_idx",
-          "columns": [
-            "project_id"
-          ],
+          "columns": ["project_id"],
           "isUnique": false
         }
       },
@@ -1961,12 +1787,8 @@
           "name": "project_invitations_project_id_projects_id_fk",
           "tableFrom": "project_invitations",
           "tableTo": "projects",
-          "columnsFrom": [
-            "project_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["project_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -1974,12 +1796,8 @@
           "name": "project_invitations_used_by_user_id_fk",
           "tableFrom": "project_invitations",
           "tableTo": "user",
-          "columnsFrom": [
-            "used_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["used_by"],
+          "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"
         }
@@ -2023,9 +1841,7 @@
       "indexes": {
         "project_members_user_idx": {
           "name": "project_members_user_idx",
-          "columns": [
-            "user_id"
-          ],
+          "columns": ["user_id"],
           "isUnique": false
         }
       },
@@ -2034,12 +1850,8 @@
           "name": "project_members_project_id_projects_id_fk",
           "tableFrom": "project_members",
           "tableTo": "projects",
-          "columnsFrom": [
-            "project_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["project_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -2047,22 +1859,15 @@
           "name": "project_members_user_id_user_id_fk",
           "tableFrom": "project_members",
           "tableTo": "user",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {
         "project_members_project_id_user_id_pk": {
-          "columns": [
-            "project_id",
-            "user_id"
-          ],
+          "columns": ["project_id", "user_id"],
           "name": "project_members_project_id_user_id_pk"
         }
       },
@@ -2139,18 +1944,12 @@
       "indexes": {
         "inbox_items_user_idx": {
           "name": "inbox_items_user_idx",
-          "columns": [
-            "user_id",
-            "created_at"
-          ],
+          "columns": ["user_id", "created_at"],
           "isUnique": false
         },
         "inbox_items_dedupe_idx": {
           "name": "inbox_items_dedupe_idx",
-          "columns": [
-            "user_id",
-            "dedupe_key"
-          ],
+          "columns": ["user_id", "dedupe_key"],
           "isUnique": true
         }
       },
@@ -2159,12 +1958,8 @@
           "name": "inbox_items_user_id_user_id_fk",
           "tableFrom": "inbox_items",
           "tableTo": "user",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -2172,12 +1967,8 @@
           "name": "inbox_items_project_id_projects_id_fk",
           "tableFrom": "inbox_items",
           "tableTo": "projects",
-          "columnsFrom": [
-            "project_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["project_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -2221,10 +2012,7 @@
       "indexes": {
         "project_activity_project_idx": {
           "name": "project_activity_project_idx",
-          "columns": [
-            "project_id",
-            "created_at"
-          ],
+          "columns": ["project_id", "created_at"],
           "isUnique": false
         }
       },
@@ -2233,12 +2021,8 @@
           "name": "project_activity_project_id_projects_id_fk",
           "tableFrom": "project_activity",
           "tableTo": "projects",
-          "columnsFrom": [
-            "project_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["project_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }

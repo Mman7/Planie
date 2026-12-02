@@ -24,6 +24,23 @@ export const reorderPhasesSchema = z
   })
   .strict();
 
+// Each group is the full ordered task list for one phase (null = Unassigned).
+export const reorderTasksSchema = z
+  .object({
+    groups: z
+      .array(
+        z
+          .object({
+            phaseId: z.string().min(1).nullable(),
+            taskIds: z.array(z.string().min(1)),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(2),
+  })
+  .strict();
+
 export const createTaskSchema = z
   .object({
     phaseId: z.string().min(1).nullable().optional(),
@@ -44,5 +61,6 @@ export const dependencySchema = z.object({ dependsOnTaskId: z.string().min(1) })
 export type CreatePhaseInput = z.infer<typeof createPhaseSchema>;
 export type UpdatePhaseInput = z.infer<typeof updatePhaseSchema>;
 export type ReorderPhasesInput = z.infer<typeof reorderPhasesSchema>;
+export type ReorderTasksInput = z.infer<typeof reorderTasksSchema>;
 export type CreateTaskInput = z.infer<typeof createTaskSchema>;
 export type UpdateTaskInput = z.infer<typeof updateTaskSchema>;

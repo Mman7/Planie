@@ -19,6 +19,7 @@
   },
   "dependencies": {
     "@better-auth/drizzle-adapter": "^1.7.28",
+    "@better-auth/expo": "1.7.28",
     "@cloudflare/workers-types": "^5.20261123.1",
     "@google/genai": "^3.6.1",
     "@repo/database": "workspace:*",

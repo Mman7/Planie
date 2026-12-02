@@ -247,6 +247,85 @@ describe("project archiving", () => {
   });
 });
 
+describe("task reordering", () => {
+  it("reorders and moves tasks atomically while keeping dates and status", async () => {
+    const { projectId } = await fixture();
+    const service = createPlanningService(database);
+    const [from, to] = await Promise.all([
+      service.createPhase(OWNER, projectId, { name: "From" }),
+      service.createPhase(OWNER, projectId, { name: "To" }),
+    ]);
+    if (!from || !to) throw new Error("Missing fixture phases");
+    const a = await service.createTask(OWNER, projectId, {
+      phaseId: from.id,
+      title: "A",
+      dueDate: "2026-12-05",
+    });
+    const b = await service.createTask(OWNER, projectId, { phaseId: from.id, title: "B" });
+    const c = await service.createTask(OWNER, projectId, { phaseId: to.id, title: "C" });
+    if (!a || !b || !c) throw new Error("Missing fixture tasks");
+
+    await service.reorderTasks(OWNER, projectId, {
+      groups: [
+        { phaseId: from.id, taskIds: [b.id] },
+        { phaseId: to.id, taskIds: [c.id, a.id] },
+      ],
+    });
+    const moved = await service.listTasks(OWNER, projectId);
+    expect(moved.find((task) => task.id === a.id)).toMatchObject({
+      phaseId: to.id,
+      position: 1,
+      dueDate: "2026-12-05",
+      status: a.status,
+    });
+    expect(moved.find((task) => task.id === b.id)).toMatchObject({ phaseId: from.id, position: 0 });
+
+    await service.reorderTasks(OWNER, projectId, {
+      groups: [
+        { phaseId: from.id, taskIds: [] },
+        { phaseId: null, taskIds: [b.id] },
+      ],
+    });
+    await expect(service.listTasks(OWNER, projectId)).resolves.toEqual(
+      expect.arrayContaining([expect.objectContaining({ id: b.id, phaseId: null })]),
+    );
+  });
+
+  it("rejects duplicates, foreign tasks, and silent detachment without writing", async () => {
+    const { projectId } = await fixture();
+    const service = createPlanningService(database);
+    const phase = await service.createPhase(OWNER, projectId, { name: "Only" });
+    if (!phase) throw new Error("Missing fixture phase");
+    const first = await service.createTask(OWNER, projectId, { phaseId: phase.id, title: "One" });
+    const second = await service.createTask(OWNER, projectId, { phaseId: phase.id, title: "Two" });
+    if (!first || !second) throw new Error("Missing fixture tasks");
+    const foreign = await insertTask(await fixture());
+
+    const rejected = [
+      { groups: [{ phaseId: phase.id, taskIds: [first.id, first.id, second.id] }] },
+      { groups: [{ phaseId: phase.id, taskIds: [first.id, foreign] }] },
+      { groups: [{ phaseId: phase.id, taskIds: [first.id] }] },
+      {
+        groups: [
+          { phaseId: phase.id, taskIds: [first.id] },
+          { phaseId: phase.id, taskIds: [second.id] },
+        ],
+      },
+    ];
+    for (const input of rejected) {
+      await expect(service.reorderTasks(OWNER, projectId, input)).rejects.toMatchObject({
+        code: "INVALID_TASK_ORDER",
+      });
+    }
+    await expect(service.listTasks(OWNER, projectId)).resolves.toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: first.id, phaseId: phase.id }),
+        expect.objectContaining({ id: second.id, phaseId: phase.id }),
+      ]),
+    );
+  });
+});
+
 describe("planner integrity", () => {
   it("commits only one concurrent dependency and returns a planning conflict for the cycle", async () => {
     const source = await fixture();

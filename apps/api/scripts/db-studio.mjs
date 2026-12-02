@@ -26,7 +26,15 @@ if (!database) {
 const command = process.platform === "win32" ? "pnpm.cmd" : "pnpm";
 const studio = spawn(
   command,
-  ["--dir", "../../packages/database", "exec", "drizzle-kit", "studio", "--config", "drizzle.config.ts"],
+  [
+    "--dir",
+    "../../packages/database",
+    "exec",
+    "drizzle-kit",
+    "studio",
+    "--config",
+    "drizzle.config.ts",
+  ],
   {
     cwd: apiDirectory,
     env: { ...process.env, DRIZZLE_STUDIO_DB: database.path },

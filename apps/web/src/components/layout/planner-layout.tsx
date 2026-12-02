@@ -26,7 +26,7 @@ import { signOut, type CurrentUser } from "@/lib/auth";
 import type { Project, ProjectTab, View } from "@/lib/planner-types";
 import { useSettingsStore } from "@/lib/settings";
 import { cn } from "@/lib/utils";
-import { AssistantPanel } from "./assistant-panel";
+import { AssistantPanel } from "../planner/assistant/assistant-panel";
 
 const navItems = [
   { id: "dashboard" as View, label: "Workspace", icon: LayoutDashboard },
@@ -191,7 +191,7 @@ function PlannerFrame({
             "min-h-0 min-w-0 flex-1",
             activeView === "assistant" ? "flex flex-col overflow-hidden" : "overflow-y-auto",
             activeView === "project" &&
-              "overflow-x-hidden has-[[data-project-board]]:flex has-[[data-project-board]]:flex-col has-[[data-project-board]]:overflow-y-hidden",
+              "overflow-x-hidden has-data-project-board:flex has-data-project-board:flex-col has-data-project-board:overflow-y-hidden",
           )}
         >
           <MobileHeader
@@ -209,7 +209,7 @@ function PlannerFrame({
           <div
             className={cn(
               "mx-auto px-4 py-6 md:px-8 md:py-8",
-              "has-[[data-project-board]]:flex has-[[data-project-board]]:min-h-0 has-[[data-project-board]]:w-full has-[[data-project-board]]:flex-1 has-[[data-project-board]]:flex-col",
+              "has-data-project-board:flex has-data-project-board:min-h-0 has-data-project-board:w-full has-data-project-board:flex-1 has-data-project-board:flex-col",
               activeView === "assistant" &&
                 "min-h-0 w-full flex-1 px-2 py-2 sm:px-4 md:px-5 md:py-5",
             )}

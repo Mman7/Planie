@@ -1,0 +1,34 @@
+{
+  "expo": {
+    "name": "Planie",
+    "slug": "planie",
+    "scheme": "planie",
+    "version": "1.0.0",
+    "platforms": ["android", "ios"],
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "icon": "./assets/images/icon.png",
+    "ios": {
+      "bundleIdentifier": "com.anonymous.planie"
+    },
+    "android": {
+      "package": "com.anonymous.planie",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/images/adaptive-icon.png",
+        "backgroundColor": "#7663C8"
+      }
+    },
+    "plugins": [
+      "expo-router",
+      ["expo-secure-store", { "faceIDPermission": false }],
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/images/splash-icon.png",
+          "imageWidth": 150,
+          "backgroundColor": "#7663C8"
+        }
+      ]
+    ]
+  }
+}

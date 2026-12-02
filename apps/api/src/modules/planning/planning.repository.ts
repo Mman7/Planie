@@ -46,6 +46,8 @@ function createPhaseRepository(database: Database, actorId: string) {
 function createTaskRepository(database: Database, actorId: string) {
   return {
     listTasks: (projectId: string) => listTasks(database, projectId),
+    reorderTasks: (projectId: string, updates: TaskOrderUpdate[]) =>
+      reorderTasks(database, { projectId, actorId }, updates),
     createTask: (projectId: string, input: CreateTaskInput) =>
       createTask(database, { projectId, actorId }, input),
     getTask: (projectId: string, taskId: string) => getTask(database, projectId, taskId),
@@ -206,6 +208,29 @@ function listTasks(database: Database, projectId: string) {
     .leftJoin(user, eq(user.id, tasks.assigneeId))
     .where(eq(tasks.projectId, projectId))
     .orderBy(asc(tasks.position), asc(tasks.createdAt));
+}
+
+type TaskOrderUpdate = { id: string; phaseId: string | null; position: number };
+
+// Writes phase membership and position for every listed task in one guarded batch
+async function reorderTasks(
+  database: Database,
+  scope: PlanningWriteScope,
+  updates: TaskOrderUpdate[],
+) {
+  const { projectId } = scope;
+  const now = new Date();
+  await guardedWrites(
+    database,
+    scope,
+    updates.map((update) =>
+      database
+        .update(tasks)
+        .set({ phaseId: update.phaseId, position: update.position, updatedAt: now })
+        .where(and(eq(tasks.id, update.id), eq(tasks.projectId, projectId))),
+    ),
+  );
+  return listTasks(database, projectId);
 }
 
 async function createTask(database: Database, scope: PlanningWriteScope, input: CreateTaskInput) {

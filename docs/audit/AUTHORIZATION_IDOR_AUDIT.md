@@ -2,17 +2,17 @@
 
 ## Ownership and endpoint inventory
 
-| Route family | Session and object boundary |
-| --- | --- |
-| `/api/projects` and `/:projectId` | Session identity comes from Better Auth. List and read filter to current project access. Owner-only update/delete applies to project settings and lifecycle. |
-| `/api/projects/:projectId/plan`, phases, tasks and dependencies | Access is checked at the project and nested objects are scoped to their parent. Writes require an active writable project. Dependency endpoints validate both tasks and the dependency graph. |
-| Nested comments, labels, time entries and milestones | Child objects use the project/task hierarchy. Comment updates and deletion require the author. Labels must match the task's project. Project write privileges apply to editing the plan. |
-| Project members, invitations, and `/api/invitations` | Owner governs sharing and transfer. Accepting an invitation intentionally grants access to an eligible signed-in holder of a valid one-time link. |
-| `/api/templates` and `/api/account` | Built-ins are shared seeds. Saved templates and account deletion are scoped to the authenticated account. |
-| `/api/inbox` | List and read state are scoped to recipient plus current project access. Activity is scoped to current project access. |
-| `/api/assistant/conversations` | Conversations, messages, history cursors and decision IDs are scoped to the conversation owner. As implemented, a conversation can bind an accessible shared project. Viewer access permits read context. Writing requires edit access at proposal application. |
-| Project transformations and playground | Session and account budget precede provider calls. Transform checks project access and edit role, and confirmation rechecks actor, project, expiry and revision. Playground only receives caller-provided text. |
-| `/api/auth/*`, `/api/auth/me`, and `/api/health` | Better Auth handles authentication routes; the API exposes current-account state and a public D1 health probe. |
+| Route family                                                    | Session and object boundary                                                                                                                                                                                                                                     |
+| --------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/api/projects` and `/:projectId`                               | Session identity comes from Better Auth. List and read filter to current project access. Owner-only update/delete applies to project settings and lifecycle.                                                                                                    |
+| `/api/projects/:projectId/plan`, phases, tasks and dependencies | Access is checked at the project and nested objects are scoped to their parent. Writes require an active writable project. Dependency endpoints validate both tasks and the dependency graph.                                                                   |
+| Nested comments, labels, time entries and milestones            | Child objects use the project/task hierarchy. Comment updates and deletion require the author. Labels must match the task's project. Project write privileges apply to editing the plan.                                                                        |
+| Project members, invitations, and `/api/invitations`            | Owner governs sharing and transfer. Accepting an invitation intentionally grants access to an eligible signed-in holder of a valid one-time link.                                                                                                               |
+| `/api/templates` and `/api/account`                             | Built-ins are shared seeds. Saved templates and account deletion are scoped to the authenticated account.                                                                                                                                                       |
+| `/api/inbox`                                                    | List and read state are scoped to recipient plus current project access. Activity is scoped to current project access.                                                                                                                                          |
+| `/api/assistant/conversations`                                  | Conversations, messages, history cursors and decision IDs are scoped to the conversation owner. As implemented, a conversation can bind an accessible shared project. Viewer access permits read context. Writing requires edit access at proposal application. |
+| Project transformations and playground                          | Session and account budget precede provider calls. Transform checks project access and edit role, and confirmation rechecks actor, project, expiry and revision. Playground only receives caller-provided text.                                                 |
+| `/api/auth/*`, `/api/auth/me`, and `/api/health`                | Better Auth handles authentication routes; the API exposes current-account state and a public D1 health probe.                                                                                                                                                  |
 
 ## AI authorization and HTTP security
 
