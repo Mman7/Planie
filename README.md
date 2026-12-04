@@ -161,6 +161,7 @@ docs                  Architecture, design, and technology docs
 - [Project collaboration](docs/project-collaboration.md) — access roles, invitations, and ownership transfer.
 - [Project templates](docs/project-templates.md) — built-in starters, saved templates, and project copies.
 - [Scheduling engine](docs/scheduling-engine.md) — dependencies, working time, and Assistant schedule calculations.
+- [Shared event stream reader](docs/event-stream.md) — SSE framing, streaming behavior, and consumer responsibilities.
 - [Settings and account](docs/settings-and-account.md) — browser preferences, sessions, and account deletion.
 - [Architecture rules](docs/architecture-rules.md) — package boundaries and code organization.
 - [File architecture](docs/file-architectures.md) — responsibilities by folder and module.
