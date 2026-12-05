@@ -16,6 +16,8 @@ Opening a conversation sets `?conversation=ID` on `/assistant`. The link restore
 
 The Assistant can answer questions and make proposals. It never applies a mutating operation directly from an AI response.
 
+The shared context preparation, data protection boundaries, and model-output validation flow are documented in the [AI data pipeline](ai-data-pipeline.md).
+
 ## Local setup
 
 Run the normal local services from the repository root:

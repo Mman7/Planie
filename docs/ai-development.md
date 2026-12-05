@@ -2,6 +2,8 @@
 
 This guide covers the AI features currently implemented in AI Project Planner, how to configure their Gemini provider, and how to call the API during development.
 
+For the shared data preparation, provider boundary, and output validation flow, see the [AI data pipeline](ai-data-pipeline.md).
+
 ## Available Features
 
 ### Transform with AI

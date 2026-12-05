@@ -156,6 +156,7 @@ docs                  Architecture, design, and technology docs
 
 - [API reference](docs/api-reference.md) — routes, authentication, response format, and request examples.
 - [AI features and development](docs/ai-development.md) — AI project transformations and playground.
+- [AI data pipeline](docs/ai-data-pipeline.md) — how AI context is prepared, bounded, validated, and applied.
 - [Assistant](docs/assistant.md) — conversations, tools, and confirmation workflows.
 - [Inbox](docs/inbox.md) — notifications, reminder delivery, and dashboard activity.
 - [Project collaboration](docs/project-collaboration.md) — access roles, invitations, and ownership transfer.
