@@ -4,7 +4,7 @@ AI Project Planner is a pnpm monorepo containing a Next.js frontend, a Cloudflar
 
 ## Prerequisites
 
-- Node.js 20 or later
+- Node.js 22.13 or later (Node 22 line; recommended for all workspaces)
 - pnpm 10
 - Wrangler (already installed as an API workspace development dependency)
 
