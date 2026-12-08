@@ -180,7 +180,17 @@ function ProjectTabBody({
         />
       );
     case "timeline":
-      return <ProjectTimelineTab projectId={project.id} phases={plan.phases} tasks={plan.tasks} />;
+      return (
+        <ProjectTimelineTab
+          projectId={project.id}
+          projectName={project.name}
+          phases={plan.phases}
+          tasks={plan.tasks}
+          dependencies={plan.dependencies}
+          milestones={milestones}
+          canEdit={canEdit}
+        />
+      );
     case "settings":
       return <ProjectSettingsTab project={project} />;
   }
@@ -586,7 +596,7 @@ function ProjectDetails({
 
   return (
     <View className="flex-1 gap-3.5">
-      {activeSection === "tasks" ? (
+      {activeSection === "tasks" || activeSection === "timeline" ? (
         projectContent
       ) : (
         <ScrollView contentContainerClassName="gap-3.5 pb-8">{projectContent}</ScrollView>

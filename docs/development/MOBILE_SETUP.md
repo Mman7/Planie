@@ -22,7 +22,25 @@ pnpm dev:mobile:android
 
 The Android command automatically forwards the API and Metro ports through ADB.
 
-For iOS, run `pnpm --filter mobile ios` on macOS with Xcode installed. Run `adb devices` before Android build and select the intended emulator or device. Android Studio supplies the SDK and an emulator. Point `ANDROID_HOME` and `JAVA_HOME` to the installed SDK and a Gradle-compatible JDK if autodetection fails.
+For iOS, run `pnpm --filter mobile ios` on macOS with Xcode installed. Run `adb devices` before Android build and select the intended emulator or device. Android Studio supplies the SDK and an emulator. Android development requires JDK 21; Java 25 can fail during the React Native CMake/Prefab step. On Windows, use Android Studio's bundled JDK before running the Android build:
+
+```powershell
+$env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
+$env:Path = "$env:JAVA_HOME\bin;$env:Path"
+java -version
+pnpm dev:mobile:android
+```
+
+In Git Bash, use:
+
+```bash
+export JAVA_HOME="/c/Program Files/Android/Android Studio/jbr"
+export PATH="$JAVA_HOME/bin:$PATH"
+java -version
+pnpm dev:mobile:android
+```
+
+Point `ANDROID_HOME` and `JAVA_HOME` to the installed SDK and JDK if autodetection fails.
 
 ## API address on devices
 
