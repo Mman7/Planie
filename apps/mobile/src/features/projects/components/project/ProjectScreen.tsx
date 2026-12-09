@@ -176,6 +176,7 @@ function ProjectTabBody({
           projectName={project.name}
           phases={plan.phases}
           tasks={plan.tasks}
+          dependencies={plan.dependencies}
           canEdit={canEdit}
         />
       );

@@ -5,7 +5,7 @@ import { useState } from "react";
 import { Alert, Modal, Pressable, ScrollView, Text, View } from "react-native";
 import { Button } from "@/components/ui/Button";
 import { TextField } from "@/components/ui/TextField";
-import { theme } from "@/constants/theme";
+import { taskStatusColors, theme } from "@/constants/theme";
 import { cn } from "@/lib/utils";
 import { createTask, type ApiPhase } from "../../../services/planning";
 import { listMembers, type ProjectMember } from "../../../services/task-extras";
@@ -132,7 +132,10 @@ function SchedulingFields({
 }
 
 const PRIORITY_OPTIONS = Object.values(Priority).map((value) => ({ value, name: value }));
-const STATUS_OPTIONS = Object.values(TaskStatus).map((value) => ({ value, name: value }));
+const STATUS_OPTIONS = Object.values(TaskStatus).map((value) => ({
+  value,
+  name: taskStatusColors[value].label,
+}));
 
 function CreateTaskFields({
   draft,

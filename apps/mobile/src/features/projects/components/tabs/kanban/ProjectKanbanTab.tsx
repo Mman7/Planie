@@ -1,53 +1,30 @@
-import { Priority, TaskStatus } from "@repo/shared";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import type { TaskStatus } from "@repo/shared";
 import { useRouter } from "expo-router";
-import { useState } from "react";
-import { Alert, Pressable, Text, View } from "react-native";
-import { Badge, BadgeTone, SegmentedControl } from "@/components/ui/Badge";
-import { Button } from "@/components/ui/Button";
-import { Card } from "@/components/ui/Card";
-import { taskStatusColors } from "@/constants/theme";
-import { updateTask, type ApiPhase, type ApiTask } from "../../../services/planning";
+import { useEffect, useMemo, useState } from "react";
+import { View } from "react-native";
+import type { ApiDependency, ApiPhase, ApiTask } from "../../../services/planning";
 import { CreateTaskSheet } from "../tasks/CreateTaskSheet";
+import { KanbanBoard } from "./KanbanBoard";
+import { EMPTY_KANBAN_FILTERS, KanbanBoardControls } from "./KanbanBoardControls";
+import { useKanbanDrag } from "./useKanbanDrag";
+import {
+  filterKanbanTasks,
+  getBlockedTaskIds,
+  sortKanbanTasks,
+  summarizeKanbanTasks,
+  type KanbanFilters,
+  type KanbanSort,
+} from "./kanban-utils";
 
-const COLUMNS: readonly { value: TaskStatus; label: string }[] = [
-  { value: TaskStatus.Todo, label: "Todo" },
-  { value: TaskStatus.InProgress, label: "Doing" },
-  { value: TaskStatus.InReview, label: "Review" },
-  { value: TaskStatus.Completed, label: "Done" },
-];
+function todayDateOnly() {
+  const now = new Date();
+  return `${String(now.getFullYear())}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+}
 
-function MoveChips({
-  currentStatus,
-  onMove,
-}: {
-  currentStatus: TaskStatus;
-  onMove: (next: TaskStatus) => void;
-}) {
-  return (
-    <View className="mt-1.5 flex-row flex-wrap gap-1.5 border-t border-border pt-2">
-      {COLUMNS.filter((c) => c.value !== currentStatus).map((col) => (
-        <Pressable
-          key={col.value}
-          className="rounded-lg border px-2 py-1"
-          style={{
-            backgroundColor: taskStatusColors[col.value].background,
-            borderColor: taskStatusColors[col.value].border,
-          }}
-          onPress={() => {
-            onMove(col.value);
-          }}
-        >
-          <Text
-            className="text-xs font-semibold"
-            style={{ color: taskStatusColors[col.value].foreground }}
-          >
-            {`Move → ${col.label}`}
-          </Text>
-        </Pressable>
-      ))}
-    </View>
-  );
+function filterCount(filters: KanbanFilters) {
+  return [filters.priority, filters.phaseId, filters.overdueOnly, filters.unassignedOnly].filter(
+    Boolean,
+  ).length;
 }
 
 export function ProjectKanbanTab({
@@ -55,102 +32,109 @@ export function ProjectKanbanTab({
   projectName,
   phases,
   tasks,
+  dependencies,
   canEdit,
 }: {
   projectId: string;
   projectName: string;
   phases: ApiPhase[];
   tasks: ApiTask[];
+  dependencies: ApiDependency[];
   canEdit: boolean;
 }) {
   const router = useRouter();
-  const queryClient = useQueryClient();
-  const [status, setStatus] = useState<TaskStatus>(TaskStatus.Todo);
-  const [adding, setAdding] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchDraft, setSearchDraft] = useState("");
+  const [search, setSearch] = useState("");
+  const [controlsOpen, setControlsOpen] = useState(false);
+  const [addingStatus, setAddingStatus] = useState<TaskStatus | null>(null);
+  const [filters, setFilters] = useState<KanbanFilters>(EMPTY_KANBAN_FILTERS);
+  const [sort, setSort] = useState<KanbanSort>("manual");
+  const today = useMemo(todayDateOnly, []);
+  const drag = useKanbanDrag(projectId, tasks);
 
-  function invalidate() {
-    void queryClient.invalidateQueries({ queryKey: ["projects", "plan", projectId] });
-  }
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setSearch(searchDraft);
+    }, 180);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [searchDraft]);
 
-  const moveTask = useMutation({
-    mutationFn: ({ taskId, nextStatus }: { taskId: string; nextStatus: TaskStatus }) =>
-      updateTask(projectId, taskId, { status: nextStatus }),
-    onSuccess: invalidate,
-    onError: (err) => {
-      Alert.alert("Could not move task", err.message);
-    },
-  });
-
-  const columnTasks = tasks
-    .filter((t) => t.status === status)
-    .sort((a, b) => a.position - b.position);
+  const visibleTasks = useMemo(
+    () => sortKanbanTasks(filterKanbanTasks(tasks, search, filters, today), sort),
+    [filters, search, sort, tasks, today],
+  );
+  const summary = useMemo(() => summarizeKanbanTasks(tasks, today), [tasks, today]);
+  const phaseById = useMemo(() => new Map(phases.map((phase) => [phase.id, phase])), [phases]);
+  const blockedTaskIds = useMemo(
+    () => getBlockedTaskIds(tasks, dependencies),
+    [dependencies, tasks],
+  );
 
   return (
-    <View className="gap-4">
-      <SegmentedControl value={status} onChange={setStatus} options={COLUMNS} />
-
-      {canEdit ? (
-        <Button
-          title={adding ? "Cancel" : "+ Add task to column"}
-          secondary={adding}
-          onPress={() => {
-            setAdding((v) => !v);
+    <View ref={drag.boardRef} onLayout={drag.onBoardLayout} className="relative gap-3.5">
+      <KanbanBoard
+        tasks={visibleTasks}
+        taskCount={tasks.length}
+        summary={summary}
+        searchOpen={searchOpen}
+        search={searchDraft}
+        activeFilterCount={filterCount(filters)}
+        scrollRef={drag.scrollRef}
+        overlayStyle={drag.overlayStyle}
+        phases={phaseById}
+        today={today}
+        canEdit={canEdit}
+        draggingTask={drag.draggingTask}
+        targetStatus={drag.targetStatus}
+        onSearchToggle={() => {
+          setSearchOpen((current) => !current);
+        }}
+        onSearchChange={setSearchDraft}
+        onControlsOpen={() => {
+          setControlsOpen(true);
+        }}
+        onAdd={setAddingStatus}
+        onOpen={(taskId) => {
+          router.push({
+            pathname: "/projects/[projectId]/tasks/[taskId]",
+            params: { projectId, taskId },
+          });
+        }}
+        onScroll={drag.onScroll}
+        onDragStart={drag.startDrag}
+        onDragMove={drag.moveDrag}
+        onDragEnd={drag.finishDrag}
+        onDragCancel={drag.cancelDrag}
+        blockedTaskIds={blockedTaskIds}
+        onCardLayout={drag.registerCardLayout}
+      />
+      {controlsOpen ? (
+        <KanbanBoardControls
+          phases={phases}
+          filters={filters}
+          sort={sort}
+          onChange={setFilters}
+          onSort={setSort}
+          onClose={() => {
+            setControlsOpen(false);
           }}
         />
       ) : null}
-
-      {adding ? (
+      {addingStatus ? (
         <CreateTaskSheet
           projectId={projectId}
           projectName={projectName}
           phases={phases}
           defaultPhaseId={null}
-          defaultStatus={status}
+          defaultStatus={addingStatus}
           onClose={() => {
-            setAdding(false);
+            setAddingStatus(null);
           }}
         />
       ) : null}
-
-      {columnTasks.length === 0 ? (
-        <Card>
-          <Text className="text-center text-[13px] text-muted-foreground">
-            No tasks in this column.
-          </Text>
-        </Card>
-      ) : (
-        columnTasks.map((task) => (
-          <Card key={task.id}>
-            <Pressable
-              onPress={() => {
-                router.push({
-                  pathname: "/projects/[projectId]/tasks/[taskId]",
-                  params: { projectId, taskId: task.id },
-                });
-              }}
-            >
-              <Text className="text-[15px] font-semibold text-foreground">{task.title}</Text>
-              <View className="mt-1.5 flex-row items-center gap-2">
-                <Badge
-                  label={task.priority}
-                  tone={task.priority === Priority.Urgent ? BadgeTone.Error : BadgeTone.Neutral}
-                />
-                {task.dueDate ? (
-                  <Text className="text-xs text-muted-foreground">{task.dueDate}</Text>
-                ) : null}
-              </View>
-            </Pressable>
-            {canEdit ? (
-              <MoveChips
-                currentStatus={task.status}
-                onMove={(nextStatus) => {
-                  moveTask.mutate({ taskId: task.id, nextStatus });
-                }}
-              />
-            ) : null}
-          </Card>
-        ))
-      )}
     </View>
   );
 }
