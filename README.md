@@ -132,6 +132,7 @@ pnpm postman:generate
 ```
 
 The generated collection is written to `postman/ai-project-planner.postman_collection.json`.
+The OpenAPI source for the collection is `postman/openapi.yaml`; update it when API routes change.
 Import this file into Postman, set the `baseUrl` variable if needed, and replace the
 `projectId`, `phaseId`, and `taskId` variables with IDs from your local data.
 

@@ -10,7 +10,7 @@
     "db:migrate:local": "pnpm --filter api db:migrate:local",
     "db:seed": "pnpm --filter api db:seed",
     "db:studio": "pnpm --filter api db:studio",
-    "postman:generate": "node scripts/generate-postman-collection.mjs",
+    "postman:generate": "openapi2postmanv2 -s postman/openapi.yaml -o postman/ai-project-planner.postman_collection.json -p",
     "test:api": "pnpm --filter api test",
     "build": "pnpm -r build",
     "lint": "eslint .",
@@ -30,6 +30,7 @@
     "eslint-plugin-react": "^7.37.5",
     "eslint-plugin-react-hooks": "^7.1.1",
     "eslint-plugin-sonarjs": "^4.2.3",
+    "openapi-to-postmanv2": "^6.4.6",
     "prettier": "^3.10.1",
     "typescript": "^5.9.3",
     "typescript-eslint": "^8.74.0"

@@ -1,0 +1,302 @@
+openapi: 3.0.3
+info:
+  title: AI Project Planner API
+  version: 1.0.0
+  description: API endpoints for AI Project Planner.
+servers:
+  - url: '{baseUrl}'
+    description: Local API
+    variables:
+      baseUrl:
+        default: http://localhost:8787
+tags:
+  - name: Health
+  - name: Authentication
+  - name: Projects
+  - name: Planning
+  - name: AI
+paths:
+  /api/health:
+    get:
+      tags: [Health]
+      summary: Health check
+      responses:
+        '200': { description: API and database are healthy }
+  /api/auth/me:
+    get:
+      tags: [Authentication]
+      summary: Get current user
+      responses:
+        '200': { description: Current user }
+  /api/auth/{authPath}:
+    parameters:
+      - name: authPath
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      tags: [Authentication]
+      summary: Better Auth GET endpoint
+      responses:
+        '200': { description: Authentication response }
+    post:
+      tags: [Authentication]
+      summary: Better Auth POST endpoint
+      responses:
+        '200': { description: Authentication response }
+  /api/projects:
+    get:
+      tags: [Projects]
+      summary: List projects
+      responses:
+        '200': { description: Project list }
+    post:
+      tags: [Projects]
+      summary: Create project
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, example: New project }
+                description: { type: string, example: Project description }
+                priority: { type: string, enum: [LOW, MEDIUM, HIGH, URGENT], example: MEDIUM }
+      responses:
+        '201': { description: Project created }
+  /api/projects/{projectId}:
+    parameters:
+      - { name: projectId, in: path, required: true, schema: { type: string } }
+    get:
+      tags: [Projects]
+      summary: Get project
+      responses:
+        '200': { description: Project details }
+    patch:
+      tags: [Projects]
+      summary: Update project
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string, example: Updated name }
+      responses:
+        '200': { description: Project updated }
+    delete:
+      tags: [Projects]
+      summary: Delete project
+      responses:
+        '204': { description: Project deleted }
+  /api/projects/{projectId}/ai/transform:
+    parameters:
+      - { name: projectId, in: path, required: true, schema: { type: string } }
+    post:
+      tags: [AI]
+      summary: Generate project transformation proposal
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [instruction]
+              properties:
+                instruction: { type: string, minLength: 1, maxLength: 5000, example: Add a testing phase with unit and integration test tasks. }
+      responses:
+        '200': { description: Transformation proposal }
+  /api/projects/{projectId}/ai/transform/confirm:
+    parameters:
+      - { name: projectId, in: path, required: true, schema: { type: string } }
+    post:
+      tags: [AI]
+      summary: Confirm project transformation proposal
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [proposalId]
+              properties:
+                proposalId: { type: string, format: uuid, example: 00000000-0000-4000-8000-000000000000 }
+      responses:
+        '200': { description: Transformation applied }
+  /api/projects/{projectId}/ai/transform/reject:
+    parameters:
+      - { name: projectId, in: path, required: true, schema: { type: string } }
+    post:
+      tags: [AI]
+      summary: Reject project transformation proposal
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [proposalId]
+              properties:
+                proposalId: { type: string, format: uuid, example: 00000000-0000-4000-8000-000000000000 }
+      responses:
+        '200': { description: Transformation rejected }
+  /api/projects/{projectId}/plan:
+    parameters:
+      - { name: projectId, in: path, required: true, schema: { type: string } }
+    get:
+      tags: [Planning]
+      summary: Get project plan
+      responses:
+        '200': { description: Project phases, tasks, and dependencies }
+  /api/projects/{projectId}/phases:
+    parameters:
+      - { name: projectId, in: path, required: true, schema: { type: string } }
+    get:
+      tags: [Planning]
+      summary: List phases
+      responses:
+        '200': { description: Phases }
+    post:
+      tags: [Planning]
+      summary: Create phase
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, example: Planning phase }
+                position: { type: integer, example: 0 }
+      responses:
+        '201': { description: Phase created }
+  /api/projects/{projectId}/phases/reorder:
+    parameters:
+      - { name: projectId, in: path, required: true, schema: { type: string } }
+    patch:
+      tags: [Planning]
+      summary: Reorder phases
+      responses:
+        '200': { description: Phases reordered }
+  /api/projects/{projectId}/phases/{phaseId}:
+    parameters:
+      - { name: projectId, in: path, required: true, schema: { type: string } }
+      - { name: phaseId, in: path, required: true, schema: { type: string } }
+    get:
+      tags: [Planning]
+      summary: Get phase
+      responses:
+        '200': { description: Phase }
+    patch:
+      tags: [Planning]
+      summary: Update phase
+      responses:
+        '200': { description: Phase updated }
+    delete:
+      tags: [Planning]
+      summary: Delete phase
+      responses:
+        '204': { description: Phase deleted }
+  /api/projects/{projectId}/tasks:
+    parameters:
+      - { name: projectId, in: path, required: true, schema: { type: string } }
+    get:
+      tags: [Planning]
+      summary: List tasks
+      responses:
+        '200': { description: Tasks }
+    post:
+      tags: [Planning]
+      summary: Create task
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title]
+              properties:
+                title: { type: string, example: First task }
+                priority: { type: string, enum: [LOW, MEDIUM, HIGH, URGENT], example: MEDIUM }
+                estimatedMinutes: { type: integer, example: 60 }
+      responses:
+        '201': { description: Task created }
+  /api/projects/{projectId}/tasks/reorder:
+    parameters:
+      - { name: projectId, in: path, required: true, schema: { type: string } }
+    patch:
+      tags: [Planning]
+      summary: Reorder tasks
+      responses:
+        '200': { description: Tasks reordered }
+  /api/projects/{projectId}/tasks/{taskId}:
+    parameters:
+      - { name: projectId, in: path, required: true, schema: { type: string } }
+      - { name: taskId, in: path, required: true, schema: { type: string } }
+    get:
+      tags: [Planning]
+      summary: Get task
+      responses:
+        '200': { description: Task }
+    patch:
+      tags: [Planning]
+      summary: Update task
+      responses:
+        '200': { description: Task updated }
+    delete:
+      tags: [Planning]
+      summary: Delete task
+      responses:
+        '204': { description: Task deleted }
+  /api/projects/{projectId}/dependencies:
+    parameters:
+      - { name: projectId, in: path, required: true, schema: { type: string } }
+    get:
+      tags: [Planning]
+      summary: List dependencies
+      responses:
+        '200': { description: Project dependencies }
+  /api/projects/{projectId}/tasks/{taskId}/dependencies:
+    parameters:
+      - { name: projectId, in: path, required: true, schema: { type: string } }
+      - { name: taskId, in: path, required: true, schema: { type: string } }
+    post:
+      tags: [Planning]
+      summary: Add task dependency
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [dependsOnTaskId]
+              properties:
+                dependsOnTaskId: { type: string, example: '{{taskId}}' }
+      responses:
+        '201': { description: Dependency created }
+    delete:
+      tags: [Planning]
+      summary: Remove task dependency
+      responses:
+        '204': { description: Dependency removed }
+  /api/ai/playground:
+    post:
+      tags: [AI]
+      summary: Generate playground text
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [prompt]
+              properties:
+                prompt: { type: string, example: Explain what a TypeScript interface is. }
+                systemInstruction: { type: string, example: Be concise. }
+                temperature: { type: number, example: 0.7 }
+                maxOutputTokens: { type: integer, example: 1024 }
+      responses:
+        '200': { description: Generated text }
