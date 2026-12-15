@@ -212,10 +212,11 @@ export async function loadProjectSnapshot(database: Database, ownerId: string, p
 export function projectReplacementStatements(database: Database, input: ReplacementInput) {
   const { projectId, replacement, taskIds, phaseIds } = input;
   const now = new Date();
-  const allTaskIds = [
-    ...replacement.tasks.flatMap((task) => (task.id ? [task.id] : [])),
-    ...taskIds.values(),
-  ];
+  const allTaskIds: string[] = [];
+  for (const task of replacement.tasks) {
+    if (task.id) allTaskIds.push(task.id);
+  }
+  allTaskIds.push(...taskIds.values());
   const proposedPhaseIds = resolvedIds(replacement.phases, phaseIds);
   const proposedTaskIds = resolvedIds(replacement.tasks, taskIds);
   const projectValues = {

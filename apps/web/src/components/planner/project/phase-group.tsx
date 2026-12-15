@@ -32,9 +32,11 @@ import {
 import type { Phase, Project, Task, UpdatePhasePayload } from "@/lib/planner-types";
 import { cn, phaseStatusClasses, phaseStatusLabels, priorityLabels } from "../view-common";
 import { PhaseFormDialog } from "./phase-dialogs";
+import { TimelineIndicator } from "./timeline-indicator";
 
 export function PhaseGroup({
   phase,
+  phaseNumber,
   project,
   allTasks,
   isFirst,
@@ -50,6 +52,7 @@ export function PhaseGroup({
   currentUserId,
 }: {
   phase: Phase;
+  phaseNumber?: number;
   project: Project;
   allTasks: Task[];
   isFirst: boolean;
@@ -69,8 +72,9 @@ export function PhaseGroup({
   const [expanded, setExpanded] = useState(phase.status !== PhaseStatus.Completed);
 
   return (
-    <section>
-      <div className="overflow-hidden rounded-2xl border border-[#e3ddef] bg-white">
+    <section className="flex items-stretch">
+      <TimelineIndicator phaseNumber={phaseNumber} status={phase.status} isLast={isLast} />
+      <div className="flex-1 overflow-hidden rounded-2xl border border-[#e3ddef] bg-white">
         <PhaseHeader
           phase={phase}
           canDrag={!isFirst || !isLast}

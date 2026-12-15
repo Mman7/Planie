@@ -30,6 +30,60 @@ export function formatShortDate(iso: string | null | undefined) {
   return d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
 }
 
+function buildTaskMenuItems({
+  done,
+  isFirst,
+  isLast,
+  onOpen,
+  onToggle,
+  onStep,
+  onMove,
+}: {
+  done: boolean;
+  isFirst: boolean;
+  isLast: boolean;
+  onOpen: () => void;
+  onToggle?: (completed: boolean) => void;
+  onStep: (direction: -1 | 1) => void;
+  onMove: () => void;
+}): ActionBottomSheetItem[] {
+  const items: ActionBottomSheetItem[] = [
+    { label: "Open task", icon: "open-outline", onPress: onOpen },
+  ];
+
+  if (onToggle) {
+    items.push({
+      label: done ? "Mark as incomplete" : "Mark as completed",
+      icon: done ? "ellipse-outline" : "checkmark-circle-outline",
+      onPress: () => {
+        onToggle(!done);
+      },
+    });
+  }
+
+  items.push(
+    {
+      label: "Move up",
+      icon: "arrow-up-outline",
+      disabled: isFirst,
+      onPress: () => {
+        onStep(-1);
+      },
+    },
+    {
+      label: "Move down",
+      icon: "arrow-down-outline",
+      disabled: isLast,
+      onPress: () => {
+        onStep(1);
+      },
+    },
+    { label: "Move to another phase", icon: "swap-horizontal-outline", onPress: onMove },
+  );
+
+  return items;
+}
+
 export function PlanTaskRow({
   projectId,
   task,
@@ -56,62 +110,28 @@ export function PlanTaskRow({
   const done = task.status === TaskStatus.Completed;
   const due = formatShortDate(task.dueDate);
 
-  const menuItems: ActionBottomSheetItem[] = [
-    {
-      label: "Open task",
-      icon: "open-outline",
-      onPress: () => {
-        router.push({
-          pathname: "/projects/[projectId]/tasks/[taskId]",
-          params: { projectId, taskId: task.id },
-        });
-      },
+  const menuItems = buildTaskMenuItems({
+    done,
+    isFirst,
+    isLast,
+    onOpen: () => {
+      router.push({
+        pathname: "/projects/[projectId]/tasks/[taskId]",
+        params: { projectId, taskId: task.id },
+      });
     },
-    ...(onToggle
-      ? [
-          {
-            label: done ? "Mark as incomplete" : "Mark as completed",
-            icon: (done ? "ellipse-outline" : "checkmark-circle-outline") as
-              | "ellipse-outline"
-              | "checkmark-circle-outline",
-            onPress: () => {
-              onToggle(!done);
-            },
-          },
-        ]
-      : []),
-    {
-      label: "Move up",
-      icon: "arrow-up-outline",
-      disabled: isFirst,
-      onPress: () => {
-        onStep(-1);
-      },
-    },
-    {
-      label: "Move down",
-      icon: "arrow-down-outline",
-      disabled: isLast,
-      onPress: () => {
-        onStep(1);
-      },
-    },
-    {
-      label: "Move to another phase",
-      icon: "swap-horizontal-outline",
-      onPress: onMove,
-    },
-  ];
+    onToggle,
+    onStep,
+    onMove,
+  });
 
   const taskSubtitle = due
     ? `${PRIORITY_LABEL[task.priority]} priority · Due ${due}`
     : `${PRIORITY_LABEL[task.priority]} priority`;
-
   return (
     <View className="flex-row items-center justify-between gap-2 border-t border-border px-3.5 py-3">
       <View className="flex-1 flex-row items-center gap-2.5">
         <MaterialCommunityIcons name="drag-vertical" size={16} color={theme.colors.muted} />
-
         <Pressable
           accessibilityRole="checkbox"
           accessibilityState={{ checked: done }}
@@ -164,7 +184,6 @@ export function PlanTaskRow({
       </View>
 
       {isBlocked ? <Badge label="Blocked" tone={BadgeTone.Warning} /> : null}
-
       {canEdit ? (
         <Pressable
           onPress={() => {
@@ -184,9 +203,7 @@ export function PlanTaskRow({
         title={task.title}
         subtitle={taskSubtitle}
         items={menuItems}
-        onClose={() => {
-          setMenuOpen(false);
-        }}
+        onClose={() => { setMenuOpen(false); }}
       />
     </View>
   );

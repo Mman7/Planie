@@ -1,5 +1,6 @@
-import { Modal, Pressable, Text, View } from "react-native";
+import { Pressable, Text, View } from "react-native";
 import { Button } from "@/components/ui/Button";
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
 import type { ApiPhase } from "../../../services/planning";
 
@@ -24,16 +25,9 @@ export function MoveTaskSheet({
   ];
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <Pressable
-        className="flex-1 bg-black/35"
-        onPress={onClose}
-        accessibilityLabel="Close move sheet"
-      />
-      <View className="gap-2 rounded-t-[14px] bg-card p-4" accessibilityViewIsModal>
-        <Text className="mb-1 text-base font-bold text-foreground" numberOfLines={2}>
-          Move "{taskTitle}"
-        </Text>
+    <Sheet open={visible} onOpenChange={(open) => { if (!open) onClose(); }}>
+      <SheetContent className="gap-2 p-4">
+        <SheetHeader><SheetTitle numberOfLines={2}>Move "{taskTitle}"</SheetTitle></SheetHeader>
         {options.map((option) => {
           const current = option.id === currentPhaseId;
           return (
@@ -57,7 +51,7 @@ export function MoveTaskSheet({
           );
         })}
         <Button title="Cancel" secondary onPress={onClose} />
-      </View>
-    </Modal>
+      </SheetContent>
+    </Sheet>
   );
 }

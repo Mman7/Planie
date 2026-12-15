@@ -11,6 +11,7 @@ import {
   KanbanOverlay,
   type KanbanCommitMeta,
 } from "@/components/reui/kanban";
+import { TaskStatus } from "@repo/shared";
 import type { Project, Task, UpdatePhasePayload, UpdateTaskPayload } from "@/lib/planner-types";
 import { phaseColors, SectionTitle } from "../view-common";
 import { PhaseGroup, TaskRow } from "./phase-group";
@@ -124,8 +125,27 @@ export function TaskContent({
     );
   };
 
+  const doneTasks = allTasks.filter((t) => t.status === TaskStatus.Completed).length;
+  const progressPct = allTasks.length > 0 ? Math.round((doneTasks / allTasks.length) * 100) : 0;
+
   return (
-    <Kanban
+    <div className="space-y-5">
+      <div className="rounded-[14px] border border-[#e3ddef] bg-white px-5 py-4">
+        <div className="mb-2.5 flex items-center justify-between">
+          <span className="text-sm font-semibold text-foreground">Overall progress</span>
+          <span className="text-xs text-muted-foreground">
+            {doneTasks} of {allTasks.length} tasks done
+          </span>
+        </div>
+        <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#eceaf4]">
+          <div
+            className="h-full rounded-full bg-[#118A54] transition-all"
+            style={{ width: `${String(progressPct)}%` }}
+          />
+        </div>
+      </div>
+
+      <Kanban
       value={groups}
       onValueChange={(next) => {
         if (!saving) setPreview({ source: loadedGroups, groups: next });
@@ -155,6 +175,7 @@ export function TaskContent({
           >
             <PhaseGroup
               phase={{ ...phase, tasks: groups[phase.id] ?? phase.tasks }}
+              phaseNumber={index + 1}
               project={project}
               allTasks={allTasks}
               isFirst={index === 0}
@@ -207,6 +228,7 @@ export function TaskContent({
         }}
       </KanbanOverlay>
     </Kanban>
+    </div>
   );
 }
 

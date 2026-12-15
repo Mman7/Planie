@@ -195,14 +195,16 @@ export function createAssistantRepository(db: Database) {
     },
     async decide(receipt: AssistantMessage, delta?: ProjectDelta) {
       // The receipt insert triggers project and expiry checks before any delta writes run.
-      await db.batch([
-        db.insert(assistantMessages).values(receipt),
-        ...(delta ? projectDeltaStatements(db, delta) : []),
-        db
-          .update(assistantConversations)
-          .set({ updatedAt: receipt.createdAt })
-          .where(eq(assistantConversations.id, receipt.conversationId)),
-      ]);
+      const receiptInsert = db.insert(assistantMessages).values(receipt);
+      const conversationUpdate = db
+        .update(assistantConversations)
+        .set({ updatedAt: receipt.createdAt })
+        .where(eq(assistantConversations.id, receipt.conversationId));
+      if (delta) {
+        await db.batch([receiptInsert, ...projectDeltaStatements(db, delta), conversationUpdate]);
+        return;
+      }
+      await db.batch([receiptInsert, conversationUpdate]);
     },
     async findReply(key: ConversationKey, requestId: string) {
       const [row] = await db

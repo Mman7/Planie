@@ -201,7 +201,8 @@ function changeSummary(original: AIProjectContext, proposal: TransformedProject)
     const old = oldTasks.get(task.id);
     if (!old) return [];
     const change = updatedTask(task, old);
-    return change ? [change] : [];
+    if (!change) return [];
+    return [change];
   });
   for (const phase of proposal.phases) {
     if (!phase.id) continue;
@@ -214,10 +215,18 @@ function changeSummary(original: AIProjectContext, proposal: TransformedProject)
   }
   const oldIds = new Set([...oldPhases.keys(), ...oldTasks.keys()]);
   const nextIds = new Set([
-    ...proposal.phases.flatMap((phase) => (phase.id ? [phase.id] : [])),
-    ...proposal.tasks.flatMap((task) => (task.id ? [task.id] : [])),
+    ...entityIds(proposal.phases),
+    ...entityIds(proposal.tasks),
   ]);
   return { added, updated, removed: [...oldIds].filter((id) => !nextIds.has(id)) };
+}
+
+function entityIds(entities: { id: string | null }[]) {
+  const ids: string[] = [];
+  for (const entity of entities) {
+    if (entity.id) ids.push(entity.id);
+  }
+  return ids;
 }
 
 interface TransformationChange {

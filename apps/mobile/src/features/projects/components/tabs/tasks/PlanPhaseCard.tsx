@@ -140,6 +140,203 @@ function InlineAddTaskRow({
   );
 }
 
+function buildPhaseMenuItems({
+  isFirstPhase,
+  isLastPhase,
+  onStartAdd,
+  onStepPhase,
+  onDeletePhase,
+}: {
+  isFirstPhase?: boolean;
+  isLastPhase?: boolean;
+  onStartAdd: () => void;
+  onStepPhase?: (direction: -1 | 1) => void;
+  onDeletePhase?: () => void;
+}): ActionBottomSheetItem[] {
+  const items: ActionBottomSheetItem[] = [
+    { label: "Add a task", icon: "add-circle-outline", onPress: onStartAdd },
+  ];
+
+  if (onStepPhase) {
+    items.push(
+      {
+        label: "Move phase up",
+        icon: "arrow-up-outline",
+        disabled: isFirstPhase,
+        onPress: () => {
+          onStepPhase(-1);
+        },
+      },
+      {
+        label: "Move phase down",
+        icon: "arrow-down-outline",
+        disabled: isLastPhase,
+        onPress: () => {
+          onStepPhase(1);
+        },
+      },
+    );
+  }
+
+  if (onDeletePhase) {
+    items.push({
+      label: "Delete phase",
+      icon: "trash-outline",
+      destructive: true,
+      onPress: onDeletePhase,
+    });
+  }
+
+  return items;
+}
+
+function PhaseHeader({
+  title,
+  expanded,
+  badge,
+  dateRange,
+  doneCount,
+  totalCount,
+  progressPct,
+  canEdit,
+  onDrag,
+  onToggleExpand,
+  onOpenMenu,
+}: {
+  title: string;
+  expanded: boolean;
+  badge: { label: PhaseBadgeLabel; tone: BadgeTone };
+  dateRange: string | null;
+  doneCount: number;
+  totalCount: number;
+  progressPct: number;
+  canEdit: boolean;
+  onDrag?: () => void;
+  onToggleExpand: () => void;
+  onOpenMenu: () => void;
+}) {
+  return (
+    <>
+      <View className="px-3.5 py-3">
+        <View className="flex-row items-center justify-between gap-2">
+          <View className="flex-1 flex-row items-center gap-1">
+            <PhaseDragHandle phaseName={title} onDrag={canEdit ? onDrag : undefined} />
+            <Pressable
+              className="flex-1 flex-row items-center gap-1.5"
+              onPress={onToggleExpand}
+              accessibilityRole="button"
+              accessibilityLabel={`${expanded ? "Collapse" : "Expand"} ${title}`}
+              accessibilityState={{ expanded }}
+            >
+              <Ionicons
+                name={expanded ? "chevron-down" : "chevron-forward"}
+                size={16}
+                color={theme.colors.muted}
+              />
+              <Text className="flex-1 text-[15px] font-bold text-foreground" numberOfLines={2}>
+                {title}
+              </Text>
+            </Pressable>
+          </View>
+          {canEdit ? (
+            <Pressable
+              onPress={onOpenMenu}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel={`Phase options for ${title}`}
+              className="p-1"
+            >
+              <Ionicons name="ellipsis-horizontal" size={18} color={theme.colors.muted} />
+            </Pressable>
+          ) : null}
+        </View>
+
+        <View className="mt-1.5 flex-row flex-wrap items-center gap-2 pl-6">
+          <Badge label={badge.label} tone={badge.tone} />
+          {dateRange ? (
+            <Text className="text-[12px] text-muted-foreground">{dateRange}</Text>
+          ) : null}
+          <Text className="text-[12px] text-muted-foreground">
+            {doneCount}/{totalCount} {totalCount === 1 ? "task" : "tasks"}
+          </Text>
+        </View>
+      </View>
+
+      {progressPct > 0 ? (
+        <View className="h-[3px] w-full bg-border/40">
+          <View
+            className={cn(
+              "h-full",
+              badge.label === PhaseBadgeLabel.Completed ? "bg-[#118A54]" : "bg-primary",
+            )}
+            style={{ width: `${String(progressPct)}%` as `${number}%` }}
+          />
+        </View>
+      ) : null}
+    </>
+  );
+}
+
+function PhaseTaskList({
+  tasks,
+  projectId,
+  blockedTaskIds,
+  canEdit,
+  isQuickAdding,
+  onToggleTask,
+  onStepTask,
+  onMoveTask,
+  onQuickAddTask,
+}: {
+  tasks: ApiTask[];
+  projectId: string;
+  blockedTaskIds: Set<string>;
+  canEdit: boolean;
+  isQuickAdding?: boolean;
+  onToggleTask?: (task: ApiTask, completed: boolean) => void;
+  onStepTask: (task: ApiTask, direction: -1 | 1) => void;
+  onMoveTask: (task: ApiTask) => void;
+  onQuickAddTask?: (title: string) => void;
+}) {
+  return (
+    <>
+      {tasks.length === 0 ? (
+        <Text className="border-t border-border px-4 py-3 text-[13px] text-muted-foreground">
+          No tasks yet.
+        </Text>
+      ) : (
+        tasks.map((task, index) => (
+          <PlanTaskRow
+            key={task.id}
+            projectId={projectId}
+            task={task}
+            isBlocked={blockedTaskIds.has(task.id)}
+            canEdit={canEdit}
+            isFirst={index === 0}
+            isLast={index === tasks.length - 1}
+            onToggle={
+              onToggleTask
+                ? (completed) => {
+                  onToggleTask(task, completed);
+                }
+                : undefined
+            }
+            onStep={(direction) => {
+              onStepTask(task, direction);
+            }}
+            onMove={() => {
+              onMoveTask(task);
+            }}
+          />
+        ))
+      )}
+      {canEdit && onQuickAddTask ? (
+        <InlineAddTaskRow isPending={isQuickAdding} onAdd={onQuickAddTask} />
+      ) : null}
+    </>
+  );
+}
+
 export function PlanPhaseCard({
   projectId,
   phase,
@@ -172,44 +369,18 @@ export function PlanPhaseCard({
   const [expanded, setExpanded] = useState(!startsCollapsed);
   const [menuOpen, setMenuOpen] = useState(false);
 
-  const menuItems: ActionBottomSheetItem[] = [
-    { label: "Add a task", icon: "add-circle-outline", onPress: onStartAdd },
-    ...(onStepPhase
-      ? [
-          {
-            label: "Move phase up",
-            icon: "arrow-up-outline" as const,
-            disabled: isFirstPhase,
-            onPress: () => {
-              onStepPhase(-1);
-            },
-          },
-          {
-            label: "Move phase down",
-            icon: "arrow-down-outline" as const,
-            disabled: isLastPhase,
-            onPress: () => {
-              onStepPhase(1);
-            },
-          },
-        ]
-      : []),
-    ...(onDeletePhase
-      ? [
-          {
-            label: "Delete phase",
-            icon: "trash-outline" as const,
-            destructive: true,
-            onPress: onDeletePhase,
-          },
-        ]
-      : []),
-  ];
+  const menuItems = buildPhaseMenuItems({
+    isFirstPhase,
+    isLastPhase,
+    onStartAdd,
+    onStepPhase,
+    onDeletePhase,
+  });
 
   const phaseSubtitle = [
     badge.label,
     dateRange,
-    `${doneCount}/${tasks.length} ${tasks.length === 1 ? "task" : "tasks"}`,
+    `${String(doneCount)}/${String(tasks.length)} ${tasks.length === 1 ? "task" : "tasks"}`,
   ]
     .filter(Boolean)
     .join(" · ");
@@ -228,103 +399,36 @@ export function PlanPhaseCard({
           isActive && "border-primary opacity-90",
         )}
       >
-        <View className="px-3.5 py-3">
-          <View className="flex-row items-center justify-between gap-2">
-            <View className="flex-1 flex-row items-center gap-1">
-              <PhaseDragHandle phaseName={title} onDrag={canEdit ? onDrag : undefined} />
-              <Pressable
-                className="flex-1 flex-row items-center gap-1.5"
-                onPress={() => {
-                  setExpanded((value) => !value);
-                }}
-                accessibilityRole="button"
-                accessibilityLabel={`${expanded ? "Collapse" : "Expand"} ${title}`}
-                accessibilityState={{ expanded }}
-              >
-                <Ionicons
-                  name={expanded ? "chevron-down" : "chevron-forward"}
-                  size={16}
-                  color={theme.colors.muted}
-                />
-                <Text className="flex-1 text-[15px] font-bold text-foreground" numberOfLines={2}>
-                  {title}
-                </Text>
-              </Pressable>
-            </View>
-            {canEdit ? (
-              <Pressable
-                onPress={() => {
-                  setMenuOpen(true);
-                }}
-                hitSlop={8}
-                accessibilityRole="button"
-                accessibilityLabel={`Phase options for ${title}`}
-                className="p-1"
-              >
-                <Ionicons name="ellipsis-horizontal" size={18} color={theme.colors.muted} />
-              </Pressable>
-            ) : null}
-          </View>
-
-          <View className="mt-1.5 flex-row flex-wrap items-center gap-2 pl-6">
-            <Badge label={badge.label} tone={badge.tone} />
-            {dateRange ? (
-              <Text className="text-[12px] text-muted-foreground">{dateRange}</Text>
-            ) : null}
-            <Text className="text-[12px] text-muted-foreground">
-              {doneCount}/{tasks.length} {tasks.length === 1 ? "task" : "tasks"}
-            </Text>
-          </View>
-        </View>
-
-        {progressPct > 0 ? (
-          <View className="h-[3px] w-full bg-border/40">
-            <View
-              className={cn(
-                "h-full",
-                badge.label === PhaseBadgeLabel.Completed ? "bg-[#118A54]" : "bg-primary",
-              )}
-              style={{ width: `${progressPct}%` }}
-            />
-          </View>
-        ) : null}
+        <PhaseHeader
+          title={title}
+          expanded={expanded}
+          badge={badge}
+          dateRange={dateRange}
+          doneCount={doneCount}
+          totalCount={tasks.length}
+          progressPct={progressPct}
+          canEdit={canEdit}
+          onDrag={onDrag}
+          onToggleExpand={() => {
+            setExpanded((value) => !value);
+          }}
+          onOpenMenu={() => {
+            setMenuOpen(true);
+          }}
+        />
 
         {expanded ? (
-          <>
-            {tasks.length === 0 ? (
-              <Text className="border-t border-border px-4 py-3 text-[13px] text-muted-foreground">
-                No tasks yet.
-              </Text>
-            ) : (
-              tasks.map((task, index) => (
-                <PlanTaskRow
-                  key={task.id}
-                  projectId={projectId}
-                  task={task}
-                  isBlocked={blockedTaskIds.has(task.id)}
-                  canEdit={canEdit}
-                  isFirst={index === 0}
-                  isLast={index === tasks.length - 1}
-                  onToggle={
-                    onToggleTask
-                      ? (completed) => {
-                        onToggleTask(task, completed);
-                      }
-                      : undefined
-                  }
-                  onStep={(direction) => {
-                    onStepTask(task, direction);
-                  }}
-                  onMove={() => {
-                    onMoveTask(task);
-                  }}
-                />
-              ))
-            )}
-            {canEdit && onQuickAddTask ? (
-              <InlineAddTaskRow isPending={isQuickAdding} onAdd={onQuickAddTask} />
-            ) : null}
-          </>
+          <PhaseTaskList
+            tasks={tasks}
+            projectId={projectId}
+            blockedTaskIds={blockedTaskIds}
+            canEdit={canEdit}
+            isQuickAdding={isQuickAdding}
+            onToggleTask={onToggleTask}
+            onStepTask={onStepTask}
+            onMoveTask={onMoveTask}
+            onQuickAddTask={onQuickAddTask}
+          />
         ) : null}
       </View>
 
