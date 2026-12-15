@@ -1,11 +1,15 @@
 import { Priority, TaskStatus } from "@repo/shared";
+import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
+import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
+import { ActionBottomSheet, type ActionBottomSheetItem } from "@/components/ui/ActionBottomSheet";
 import { Badge, BadgeTone } from "@/components/ui/Badge";
+import { theme } from "@/constants/theme";
 import { cn } from "@/lib/utils";
 import type { ApiTask } from "../../../services/planning";
 
-const PRIORITY_DOT: Record<Priority, string> = {
+const PRIORITY_COLOR: Record<Priority, string> = {
   [Priority.Urgent]: "#C5303E",
   [Priority.High]: "#E0531F",
   [Priority.Medium]: "#D9822B",
@@ -33,6 +37,7 @@ export function PlanTaskRow({
   canEdit,
   isFirst,
   isLast,
+  onToggle,
   onStep,
   onMove,
 }: {
@@ -42,97 +47,147 @@ export function PlanTaskRow({
   canEdit: boolean;
   isFirst: boolean;
   isLast: boolean;
+  onToggle?: (completed: boolean) => void;
   onStep: (direction: -1 | 1) => void;
   onMove: () => void;
 }) {
   const router = useRouter();
+  const [menuOpen, setMenuOpen] = useState(false);
   const done = task.status === TaskStatus.Completed;
   const due = formatShortDate(task.dueDate);
-  const subLabel = due
-    ? `${PRIORITY_LABEL[task.priority]} · ${due}`
-    : PRIORITY_LABEL[task.priority];
+
+  const menuItems: ActionBottomSheetItem[] = [
+    {
+      label: "Open task",
+      icon: "open-outline",
+      onPress: () => {
+        router.push({
+          pathname: "/projects/[projectId]/tasks/[taskId]",
+          params: { projectId, taskId: task.id },
+        });
+      },
+    },
+    ...(onToggle
+      ? [
+          {
+            label: done ? "Mark as incomplete" : "Mark as completed",
+            icon: (done ? "ellipse-outline" : "checkmark-circle-outline") as
+              | "ellipse-outline"
+              | "checkmark-circle-outline",
+            onPress: () => {
+              onToggle(!done);
+            },
+          },
+        ]
+      : []),
+    {
+      label: "Move up",
+      icon: "arrow-up-outline",
+      disabled: isFirst,
+      onPress: () => {
+        onStep(-1);
+      },
+    },
+    {
+      label: "Move down",
+      icon: "arrow-down-outline",
+      disabled: isLast,
+      onPress: () => {
+        onStep(1);
+      },
+    },
+    {
+      label: "Move to another phase",
+      icon: "swap-horizontal-outline",
+      onPress: onMove,
+    },
+  ];
+
+  const taskSubtitle = due
+    ? `${PRIORITY_LABEL[task.priority]} priority · Due ${due}`
+    : `${PRIORITY_LABEL[task.priority]} priority`;
 
   return (
-    <View className="flex-row items-center justify-between gap-2 border-t border-border px-4 py-3">
-      <Pressable
-        className="flex-1 gap-[5px]"
-        accessibilityRole="button"
-        accessibilityLabel={`Open task ${task.title}`}
-        onPress={() => {
-          router.push({
-            pathname: "/projects/[projectId]/tasks/[taskId]",
-            params: { projectId, taskId: task.id },
-          });
-        }}
-      >
-        <Text
+    <View className="flex-row items-center justify-between gap-2 border-t border-border px-3.5 py-3">
+      <View className="flex-1 flex-row items-center gap-2.5">
+        <MaterialCommunityIcons name="drag-vertical" size={16} color={theme.colors.muted} />
+
+        <Pressable
+          accessibilityRole="checkbox"
+          accessibilityState={{ checked: done }}
+          accessibilityLabel={`Mark ${task.title} as ${done ? "incomplete" : "completed"}`}
+          disabled={!canEdit || !onToggle}
+          onPress={() => {
+            onToggle?.(!done);
+          }}
+          hitSlop={8}
           className={cn(
-            "text-[15px] font-medium text-foreground",
-            done && "text-muted-foreground line-through",
+            "h-5 w-5 items-center justify-center rounded-[6px]",
+            done ? "bg-[#118A54]" : "border-[1.5px] border-muted-foreground/60 bg-card",
           )}
-          numberOfLines={2}
         >
-          {task.title}
-        </Text>
-        <View className="flex-row items-center gap-1.5">
-          <View
-            className="h-2 w-2 rounded-full"
-            style={{ backgroundColor: PRIORITY_DOT[task.priority] }}
-          />
-          <Text className="text-[13px] text-muted-foreground">{subLabel}</Text>
-        </View>
-      </Pressable>
-      {isBlocked ? <Badge label="Blocked" tone={BadgeTone.Warning} /> : null}
-      {canEdit ? (
-        <View className="flex-row gap-1">
-          <IconButton
-            label="Move task up"
-            text="↑"
-            disabled={isFirst}
-            onPress={() => {
-              onStep(-1);
-            }}
-          />
-          <IconButton
-            label="Move task down"
-            text="↓"
-            disabled={isLast}
-            onPress={() => {
-              onStep(1);
-            }}
-          />
-          <IconButton label={`Move ${task.title} to another phase`} text="⇄" onPress={onMove} />
-        </View>
-      ) : null}
-    </View>
-  );
-}
+          {done ? <Ionicons name="checkmark" size={14} color="#FFFFFF" /> : null}
+        </Pressable>
 
-function IconButton({
-  label,
-  text,
-  disabled,
-  onPress,
-}: {
-  label: string;
-  text: string;
-  disabled?: boolean;
-  onPress: () => void;
-}) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      accessibilityState={{ disabled: Boolean(disabled) }}
-      disabled={disabled}
-      onPress={onPress}
-      hitSlop={8}
-      className={cn(
-        "h-8 w-8 items-center justify-center rounded-full border border-border",
-        disabled && "opacity-35",
-      )}
-    >
-      <Text className="text-[15px] font-semibold text-foreground">{text}</Text>
-    </Pressable>
+        <Pressable
+          className="flex-1 gap-0.5"
+          accessibilityRole="button"
+          accessibilityLabel={`Open task ${task.title}`}
+          onPress={() => {
+            router.push({
+              pathname: "/projects/[projectId]/tasks/[taskId]",
+              params: { projectId, taskId: task.id },
+            });
+          }}
+        >
+          <Text
+            className={cn(
+              "text-[15px] font-medium text-foreground",
+              done && "text-muted-foreground line-through",
+            )}
+            numberOfLines={2}
+          >
+            {task.title}
+          </Text>
+          <View className="flex-row items-center">
+            <Text
+              className="text-[12px] font-semibold"
+              style={{ color: PRIORITY_COLOR[task.priority] }}
+            >
+              {PRIORITY_LABEL[task.priority]}
+            </Text>
+            {due ? (
+              <Text className="text-[12px] text-muted-foreground"> · {due}</Text>
+            ) : null}
+          </View>
+        </Pressable>
+      </View>
+
+      {isBlocked ? <Badge label="Blocked" tone={BadgeTone.Warning} /> : null}
+
+      {canEdit ? (
+        <Pressable
+          onPress={() => {
+            setMenuOpen(true);
+          }}
+          hitSlop={8}
+          accessibilityRole="button"
+          accessibilityLabel={`Task options for ${task.title}`}
+          className="p-1"
+        >
+          <Ionicons name="ellipsis-horizontal" size={18} color={theme.colors.muted} />
+        </Pressable>
+      ) : null}
+
+      <ActionBottomSheet
+        visible={menuOpen}
+        title={task.title}
+        subtitle={taskSubtitle}
+        items={menuItems}
+        onClose={() => {
+          setMenuOpen(false);
+        }}
+      />
+    </View>
   );
 }

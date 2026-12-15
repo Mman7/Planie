@@ -1,6 +1,7 @@
+import { TaskStatus } from "@repo/shared";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Alert } from "react-native";
-import { deletePhase } from "../services/planning";
+import { createTask, deletePhase, updateTask } from "../services/planning";
 
 export function usePlanTabMutations(projectId: string) {
   const queryClient = useQueryClient();
@@ -16,5 +17,25 @@ export function usePlanTabMutations(projectId: string) {
     },
   });
 
-  return { removePhase };
+  const toggleTaskStatus = useMutation({
+    mutationFn: ({ taskId, completed }: { taskId: string; completed: boolean }) =>
+      updateTask(projectId, taskId, {
+        status: completed ? TaskStatus.Completed : TaskStatus.Todo,
+      }),
+    onSuccess: invalidate,
+    onError: (err) => {
+      Alert.alert("Could not update task", err.message);
+    },
+  });
+
+  const quickCreateTask = useMutation({
+    mutationFn: ({ title, phaseId }: { title: string; phaseId: string | null }) =>
+      createTask(projectId, { title, phaseId }),
+    onSuccess: invalidate,
+    onError: (err) => {
+      Alert.alert("Could not create task", err.message);
+    },
+  });
+
+  return { removePhase, toggleTaskStatus, quickCreateTask };
 }

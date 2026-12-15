@@ -86,6 +86,7 @@ export function createApp() {
       404,
     ),
   );
+
   app.onError(errorMiddleware);
 
   return app;

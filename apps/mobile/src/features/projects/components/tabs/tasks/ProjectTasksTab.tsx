@@ -1,7 +1,7 @@
 import { TaskStatus } from "@repo/shared";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { Alert, View } from "react-native";
+import { Alert, Pressable, Text, View } from "react-native";
 import DraggableFlatList, {
   ScaleDecorator,
   type RenderItemParams,
@@ -125,15 +125,6 @@ function PlanFooter({
           }}
         />
       ) : null}
-      {canEdit && !showAddPhase ? (
-        <Button
-          title="+ Add phase"
-          secondary
-          onPress={() => {
-            onShowAddPhase(true);
-          }}
-        />
-      ) : null}
     </View>
   );
 }
@@ -171,17 +162,29 @@ export function ProjectTasksTab({
   const [creatingIn, setCreatingIn] = useState<{ phaseId: string | null } | null>(null);
   const [movingTask, setMovingTask] = useState<ApiTask | null>(null);
 
-  const { removePhase } = usePlanTabMutations(projectId);
+  const { removePhase, toggleTaskStatus, quickCreateTask } = usePlanTabMutations(projectId);
 
   const blockedTaskIds = getBlockedTaskIds(tasks, dependencies);
   const orderedPhases = sortPhases(phases);
   const unassigned = tasksInPhase(tasks, null);
+  const doneCount = tasks.filter((t) => t.status === TaskStatus.Completed).length;
+  const progressPct = tasks.length > 0 ? Math.round((doneCount / tasks.length) * 100) : 0;
 
   // Persist only once the drag is released, and only when the order actually changed
   const handlePhaseDragEnd = ({ data }: { data: ApiPhase[] }) => {
     const next = data.map((phase) => phase.id);
     if (next.join(",") === orderedPhases.map((phase) => phase.id).join(",")) return;
     reorder.mutate({ type: "phases", phaseIds: next });
+  };
+
+  const stepPhase = (phaseId: string, direction: -1 | 1) => {
+    const idx = orderedPhases.findIndex((p) => p.id === phaseId);
+    const targetIdx = idx + direction;
+    if (idx < 0 || targetIdx < 0 || targetIdx >= orderedPhases.length) return;
+    const next = [...orderedPhases];
+    const [moved] = next.splice(idx, 1);
+    next.splice(targetIdx, 0, moved);
+    reorder.mutate({ type: "phases", phaseIds: next.map((p) => p.id) });
   };
 
   const stepTask = (task: ApiTask, direction: -1 | 1) => {
@@ -195,6 +198,42 @@ export function ProjectTasksTab({
     setMovingTask(null);
     if (groups.length > 0) reorder.mutate({ type: "tasks", groups });
   };
+
+  const header = (
+    <View className="mb-4 gap-3.5">
+      <View className="flex-row items-center justify-between gap-3">
+        <View className="flex-1">
+          <Text className="text-[22px] font-bold text-foreground">Project Plan</Text>
+          <Text className="mt-0.5 text-[13px] text-muted-foreground">
+            {orderedPhases.length} {orderedPhases.length === 1 ? "phase" : "phases"} · {doneCount}{" "}
+            of {tasks.length} {tasks.length === 1 ? "task" : "tasks"} done
+          </Text>
+        </View>
+        {canEdit ? (
+          <Pressable
+            onPress={() => {
+              setShowAddPhase(true);
+            }}
+            accessibilityRole="button"
+            accessibilityLabel="Add phase"
+            className="rounded-xl bg-primary px-4 py-2.5"
+          >
+            <Text className="text-[14px] font-semibold text-primary-foreground">+ Phase</Text>
+          </Pressable>
+        ) : null}
+      </View>
+
+      <View className="rounded-[14px] border border-border bg-card px-4 py-3.5">
+        <Text className="mb-2.5 text-[14px] font-semibold text-foreground">Overall progress</Text>
+        <View className="h-1.5 w-full overflow-hidden rounded-full bg-border">
+          <View
+            className="h-full rounded-full bg-[#118A54]"
+            style={{ width: `${progressPct}%` }}
+          />
+        </View>
+      </View>
+    </View>
+  );
 
   const footer = (
     <PlanFooter
@@ -224,14 +263,19 @@ export function ProjectTasksTab({
         nestedScrollEnabled
         activationDistance={4}
         onDragEnd={handlePhaseDragEnd}
+        ListHeaderComponent={header}
         ListFooterComponent={footer}
-        renderItem={({ item, drag, isActive }: RenderItemParams<ApiPhase>) => {
+        renderItem={({ item, drag, isActive, getIndex }: RenderItemParams<ApiPhase>) => {
           const phaseTasks = tasksInPhase(tasks, item.id);
+          const idx = getIndex() ?? 0;
           return (
             <ScaleDecorator>
               <PlanPhaseCard
                 projectId={projectId}
                 phase={item}
+                phaseNumber={idx + 1}
+                isFirstPhase={idx === 0}
+                isLastPhase={idx === orderedPhases.length - 1 && unassigned.length === 0}
                 tasks={phaseTasks}
                 blockedTaskIds={blockedTaskIds}
                 canEdit={canEdit}
@@ -239,6 +283,16 @@ export function ProjectTasksTab({
                 onDrag={canEdit ? drag : undefined}
                 onStartAdd={() => {
                   setCreatingIn({ phaseId: item.id });
+                }}
+                onQuickAddTask={(title) => {
+                  quickCreateTask.mutate({ title, phaseId: item.id });
+                }}
+                isQuickAdding={quickCreateTask.isPending}
+                onToggleTask={(task, completed) => {
+                  toggleTaskStatus.mutate({ taskId: task.id, completed });
+                }}
+                onStepPhase={(direction) => {
+                  stepPhase(item.id, direction);
                 }}
                 onDeletePhase={() => {
                   confirmDeletePhase(item, (phaseId) => {

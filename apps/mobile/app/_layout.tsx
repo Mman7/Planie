@@ -1,5 +1,6 @@
 import "react-native-url-polyfill/auto";
 import "../global.css";
+import { BottomSheetModalProvider } from "@gorhom/bottom-sheet";
 import { PortalHost } from "@rn-primitives/portal";
 import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
@@ -51,12 +52,14 @@ function RootNavigator() {
 
 export default function RootLayout() {
   return (
-    <GestureHandlerRootView className="flex-1">
-      <AppProviders>
-        <StatusBar style="dark" />
-        <RootNavigator />
-        <PortalHost />
-      </AppProviders>
+    <GestureHandlerRootView style={{ flex: 1 }} className="flex-1">
+      <BottomSheetModalProvider>
+        <AppProviders>
+          <StatusBar style="dark" />
+          <RootNavigator />
+          <PortalHost />
+        </AppProviders>
+      </BottomSheetModalProvider>
     </GestureHandlerRootView>
   );
 }
