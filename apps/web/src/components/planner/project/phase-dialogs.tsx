@@ -1,5 +1,6 @@
+import { zodResolver } from "@hookform/resolvers/zod";
+import { Controller, useForm, type UseFormRegisterReturn } from "react-hook-form";
 import { useState } from "react";
-import { validatePhaseDateRange } from "@repo/shared";
 import { Button } from "@/components/ui/button";
 import { DatePicker } from "@/components/ui/date-picker";
 import {
@@ -12,14 +13,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import type { CreatePhasePayload, Phase } from "@/lib/planner-types";
-
-function validatePhaseForm(name: string, startDate: string, dueDate: string): string | null {
-  if (!name.trim()) {
-    return "Phase name is required.";
-  }
-  const dateCheck = validatePhaseDateRange(startDate || null, dueDate || null);
-  return dateCheck.valid ? null : (dateCheck.error ?? "Invalid phase date range.");
-}
+import { buildPhasePayload, phaseFormSchema, type PhaseFormValues } from "@/lib/planner-form";
 
 function getInitialPhaseValues(initialPhase?: Phase) {
   return {
@@ -43,34 +37,23 @@ export function PhaseFormDialog({
   onClose: () => void;
   onSubmit: (input: CreatePhasePayload) => Promise<void>;
 }) {
-  const initial = getInitialPhaseValues(initialPhase);
-  const [name, setName] = useState(initial.name);
-  const [description, setDescription] = useState(initial.description);
-  const [startDate, setStartDate] = useState(initial.startDate);
-  const [dueDate, setDueDate] = useState(initial.dueDate);
   const [error, setError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
+  const {
+    control,
+    register,
+    handleSubmit,
+    formState: { errors, isSubmitting },
+  } = useForm<PhaseFormValues>({
+    resolver: zodResolver(phaseFormSchema),
+    defaultValues: getInitialPhaseValues(initialPhase),
+  });
 
-  const handleSave = async () => {
-    const validationError = validatePhaseForm(name, startDate, dueDate);
-    if (validationError) {
-      setError(validationError);
-      return;
-    }
-    setError(null);
-    setSaving(true);
+  const save = async (values: PhaseFormValues) => {
     try {
-      await onSubmit({
-        name: name.trim(),
-        description: description.trim() || null,
-        startDate: startDate || null,
-        dueDate: dueDate || null,
-      });
+      await onSubmit(buildPhasePayload(values));
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to save phase");
-    } finally {
-      setSaving(false);
     }
   };
 
@@ -86,27 +69,23 @@ export function PhaseFormDialog({
           <DialogTitle>{title}</DialogTitle>
         </DialogHeader>
         <PhaseFormFields
-          name={name}
-          description={description}
-          startDate={startDate}
-          dueDate={dueDate}
-          error={error}
-          onNameChange={setName}
-          onDescriptionChange={setDescription}
-          onStartDateChange={setStartDate}
-          onDueDateChange={setDueDate}
+          control={control}
+          registerName={register("name")}
+          registerDescription={register("description")}
+          error={error ?? Object.values(errors)[0]?.message}
         />
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>
             Cancel
           </Button>
           <Button
-            disabled={!name.trim() || saving}
+            type="submit"
+            disabled={isSubmitting}
             onClick={() => {
-              void handleSave();
+              void handleSubmit(save)().catch(() => undefined);
             }}
           >
-            {saving ? "Saving..." : submitLabel}
+            {isSubmitting ? "Saving..." : submitLabel}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -115,47 +94,26 @@ export function PhaseFormDialog({
 }
 
 function PhaseFormFields({
-  name,
-  description,
-  startDate,
-  dueDate,
+  control,
+  registerName,
+  registerDescription,
   error,
-  onNameChange,
-  onDescriptionChange,
-  onStartDateChange,
-  onDueDateChange,
 }: {
-  name: string;
-  description: string;
-  startDate: string;
-  dueDate: string;
-  error: string | null;
-  onNameChange: (value: string) => void;
-  onDescriptionChange: (value: string) => void;
-  onStartDateChange: (value: string) => void;
-  onDueDateChange: (value: string) => void;
+  control: ReturnType<typeof useForm<PhaseFormValues>>["control"];
+  registerName: UseFormRegisterReturn;
+  registerDescription: UseFormRegisterReturn;
+  error?: string;
 }) {
   return (
     <div className="space-y-3">
       <label className="block text-sm font-medium">
         Phase name *
-        <Input
-          autoFocus
-          value={name}
-          onChange={(event) => {
-            onNameChange(event.target.value);
-          }}
-          placeholder="e.g. Development"
-          className="mt-1.5"
-        />
+        <Input autoFocus {...registerName} placeholder="e.g. Development" className="mt-1.5" />
       </label>
       <label className="block text-sm font-medium">
         Description
         <Textarea
-          value={description}
-          onChange={(event) => {
-            onDescriptionChange(event.target.value);
-          }}
+          {...registerDescription}
           placeholder="Optional stage description..."
           className="mt-1.5 min-h-16"
         />
@@ -163,11 +121,19 @@ function PhaseFormFields({
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="block text-xs font-medium text-[#5f6075]">
           Start date
-          <DatePicker value={startDate} onChange={onStartDateChange} />
+          <Controller
+            control={control}
+            name="startDate"
+            render={({ field }) => <DatePicker value={field.value} onChange={field.onChange} />}
+          />
         </label>
         <label className="block text-xs font-medium text-[#5f6075]">
           Due date
-          <DatePicker value={dueDate} onChange={onDueDateChange} />
+          <Controller
+            control={control}
+            name="dueDate"
+            render={({ field }) => <DatePicker value={field.value} onChange={field.onChange} />}
+          />
         </label>
       </div>
       {error && <p className="text-xs text-red-600">{error}</p>}

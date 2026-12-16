@@ -1,4 +1,4 @@
-import { readJson } from "../../lib/request";
+import { getValidatedJson } from "../../lib/request";
 import type { Context } from "hono";
 import { createDatabase } from "@repo/database";
 import type { AppEnv } from "../../config/env";
@@ -7,13 +7,13 @@ import { successResponse } from "../../lib/response";
 import { requireUserId } from "../auth/auth.session";
 import { createPlanningService } from "./planning.service";
 import {
-  createPhaseSchema,
-  createTaskSchema,
-  dependencySchema,
-  reorderPhasesSchema,
-  reorderTasksSchema,
-  updatePhaseSchema,
-  updateTaskSchema,
+  type CreatePhaseInput,
+  type CreateTaskInput,
+  type DependencyInput,
+  type ReorderPhasesInput,
+  type ReorderTasksInput,
+  type UpdatePhaseInput,
+  type UpdateTaskInput,
 } from "./planning.validation";
 
 // Planning controller that handles HTTP requests for phases, tasks, and dependencies
@@ -43,7 +43,7 @@ export async function createPhase(c: Context<AppEnv>) {
       await service(c).createPhase(
         await requireUserId(c),
         id(c, "projectId"),
-        createPhaseSchema.parse(await readJson(c)),
+        getValidatedJson<CreatePhaseInput>(c),
       ),
       "Phase created",
     ),
@@ -66,7 +66,7 @@ export async function updatePhase(c: Context<AppEnv>) {
         await requireUserId(c),
         id(c, "projectId"),
         id(c, "phaseId"),
-        updatePhaseSchema.parse(await readJson(c)),
+        getValidatedJson<UpdatePhaseInput>(c),
       ),
       "Phase updated",
     ),
@@ -74,7 +74,7 @@ export async function updatePhase(c: Context<AppEnv>) {
 }
 // Controller function to reorder phases for a given project
 export async function reorderPhases(c: Context<AppEnv>) {
-  const input = reorderPhasesSchema.parse(await readJson(c));
+  const input = getValidatedJson<ReorderPhasesInput>(c);
   return c.json(
     successResponse(
       await service(c).reorderPhases(await requireUserId(c), id(c, "projectId"), input.phaseIds),
@@ -95,7 +95,7 @@ export async function listTasks(c: Context<AppEnv>) {
 }
 // Controller function to reorder tasks (and move them between phases) in one request
 export async function reorderTasks(c: Context<AppEnv>) {
-  const input = reorderTasksSchema.parse(await readJson(c));
+  const input = getValidatedJson<ReorderTasksInput>(c);
   return c.json(
     successResponse(
       await service(c).reorderTasks(await requireUserId(c), id(c, "projectId"), input),
@@ -110,7 +110,7 @@ export async function createTask(c: Context<AppEnv>) {
       await service(c).createTask(
         await requireUserId(c),
         id(c, "projectId"),
-        createTaskSchema.parse(await readJson(c)),
+        getValidatedJson<CreateTaskInput>(c),
       ),
       "Task created",
     ),
@@ -133,7 +133,7 @@ export async function updateTask(c: Context<AppEnv>) {
         await requireUserId(c),
         id(c, "projectId"),
         id(c, "taskId"),
-        updateTaskSchema.parse(await readJson(c)),
+        getValidatedJson<UpdateTaskInput>(c),
       ),
       "Task updated",
     ),
@@ -158,7 +158,7 @@ export async function addDependency(c: Context<AppEnv>) {
         await requireUserId(c),
         id(c, "projectId"),
         id(c, "taskId"),
-        dependencySchema.parse(await readJson(c)).dependsOnTaskId,
+        getValidatedJson<DependencyInput>(c).dependsOnTaskId,
       ),
       "Dependency added",
     ),
@@ -167,7 +167,7 @@ export async function addDependency(c: Context<AppEnv>) {
 }
 // Controller function to remove a dependency between tasks for a given project
 export async function removeDependency(c: Context<AppEnv>) {
-  const input = dependencySchema.parse(await readJson(c));
+  const input = getValidatedJson<DependencyInput>(c);
   await service(c).removeDependency(
     await requireUserId(c),
     id(c, "projectId"),

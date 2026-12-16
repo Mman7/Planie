@@ -1,36 +1,22 @@
-import { useEffect, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { listMembers, type ProjectMember } from "@/lib/collaboration";
+import { queryKeys } from "@/lib/query-keys";
 
 const EMPTY: ProjectMember[] = [];
 
 export function useProjectMembers(projectId: string) {
-  const [result, setResult] = useState<{
-    projectId: string;
-    items?: ProjectMember[];
-    error?: string;
-  }>();
-  const [version, setVersion] = useState(0);
-  useEffect(() => {
-    if (!projectId) return;
-    let active = true;
-    void listMembers(projectId).then(
-      (items) => {
-        if (active) setResult({ projectId, items });
-      },
-      () => {
-        if (active) setResult({ projectId, error: "Unable to load project members" });
-      },
-    );
-    return () => {
-      active = false;
-    };
-  }, [version, projectId]);
-  const current = result?.projectId === projectId ? result : undefined;
+  const client = useQueryClient();
+  const query = useQuery({
+    queryKey: queryKeys.projectMembers(projectId),
+    queryFn: () => listMembers(projectId),
+    enabled: Boolean(projectId),
+  });
+
   return {
-    members: current?.items ?? EMPTY,
-    error: current?.error,
+    members: query.data ?? EMPTY,
+    error: query.isError ? "Unable to load project members" : undefined,
     refresh: () => {
-      setVersion((value) => value + 1);
+      void client.invalidateQueries({ queryKey: queryKeys.projectMembers(projectId) });
     },
   };
 }

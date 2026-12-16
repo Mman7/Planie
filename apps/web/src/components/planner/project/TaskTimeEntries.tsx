@@ -1,8 +1,10 @@
-import { useEffect, useState, type SubmitEvent } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState, type SubmitEvent } from "react";
 import { format } from "date-fns";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { textField } from "@/lib/form-data";
+import { queryKeys } from "@/lib/query-keys";
 import {
   createTimeEntry,
   deleteTimeEntry,
@@ -54,65 +56,69 @@ function TimeEntryForm({
 }
 
 export function TaskTimeEntries({ projectId, taskId, userId, readOnly }: TaskTimeEntriesProps) {
-  const [log, setLog] = useState<TaskTimeLog>();
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
   const [removing, setRemoving] = useState<TimeEntry>();
-  const [loadAttempt, setLoadAttempt] = useState(0);
+  const client = useQueryClient();
   const scope = { projectId, taskId };
+  const queryKey = queryKeys.taskTimeEntries(projectId, taskId);
+  const query = useQuery({
+    queryKey,
+    queryFn: () => getTimeLog(scope),
+  });
 
-  useEffect(() => {
-    let active = true;
-    void getTimeLog({ projectId, taskId }).then(
-      (data) => {
-        if (active) setLog(data);
-      },
-      () => {
-        if (active) setError("Unable to load time entries");
-      },
-    );
-    return () => {
-      active = false;
-    };
-  }, [loadAttempt, projectId, taskId]);
+  const createMutation = useMutation({
+    mutationFn: ({ minutes, date }: { minutes: number; date: string }) =>
+      createTimeEntry(scope, { minutes, date }),
+    onSuccess: (entry) => {
+      client.setQueryData<TaskTimeLog>(queryKey, (current) =>
+        current
+          ? {
+              entries: [entry, ...current.entries].sort((a, b) => b.date.localeCompare(a.date)),
+              totalMinutes: current.totalMinutes + entry.minutes,
+            }
+          : current,
+      );
+    },
+  });
 
-  async function run(action: (current: TaskTimeLog) => Promise<TaskTimeLog>) {
-    if (!log || busy) return;
-    setBusy(true);
-    setError("");
-    try {
-      setLog(await action(log));
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Unable to update the time log");
-    } finally {
-      setBusy(false);
-    }
-  }
+  const deleteMutation = useMutation({
+    mutationFn: (entry: TimeEntry) => deleteTimeEntry(scope, entry.id).then(() => entry),
+    onSuccess: (entry) => {
+      client.setQueryData<TaskTimeLog>(queryKey, (current) =>
+        current
+          ? {
+              entries: current.entries.filter(({ id }) => id !== entry.id),
+              totalMinutes: current.totalMinutes - entry.minutes,
+            }
+          : current,
+      );
+    },
+  });
+
+  const busy = createMutation.isPending || deleteMutation.isPending;
+  const mutationError = createMutation.error ?? deleteMutation.error;
+  const error = query.isError
+    ? "Unable to load time entries"
+    : mutationError instanceof Error
+      ? mutationError.message
+      : mutationError
+        ? "Unable to update the time log"
+        : undefined;
+  const log = query.data;
 
   function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
     const element = event.currentTarget;
     const form = new FormData(element);
-    void run(async (current) => {
-      const minutes = Number(textField(form, "minutes"));
-      const entry = await createTimeEntry(scope, { minutes, date: textField(form, "date") });
-      element.reset();
-      return {
-        entries: [entry, ...current.entries].sort((a, b) => b.date.localeCompare(a.date)),
-        totalMinutes: current.totalMinutes + minutes,
-      };
-    });
+    const minutes = Number(textField(form, "minutes"));
+    createMutation.mutate(
+      { minutes, date: textField(form, "date") },
+      { onSuccess: () => element.reset() },
+    );
   }
 
   async function remove() {
     if (!removing) return;
-    await run(async (current) => {
-      await deleteTimeEntry(scope, removing.id);
-      return {
-        entries: current.entries.filter(({ id }) => id !== removing.id),
-        totalMinutes: current.totalMinutes - removing.minutes,
-      };
-    });
+    await deleteMutation.mutateAsync(removing);
   }
 
   return (
@@ -126,8 +132,7 @@ export function TaskTimeEntries({ projectId, taskId, userId, readOnly }: TaskTim
               size="sm"
               variant="outline"
               onClick={() => {
-                setError("");
-                setLoadAttempt((attempt) => attempt + 1);
+                void query.refetch();
               }}
             >
               Retry

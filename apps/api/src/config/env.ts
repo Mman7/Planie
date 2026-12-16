@@ -13,6 +13,7 @@ export type Bindings = {
 
 export type AppVariables = {
   requestId: string;
+  validatedJson: unknown;
 };
 
 export type AppEnv = {

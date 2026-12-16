@@ -64,3 +64,4 @@ export type ReorderPhasesInput = z.infer<typeof reorderPhasesSchema>;
 export type ReorderTasksInput = z.infer<typeof reorderTasksSchema>;
 export type CreateTaskInput = z.infer<typeof createTaskSchema>;
 export type UpdateTaskInput = z.infer<typeof updateTaskSchema>;
+export type DependencyInput = z.infer<typeof dependencySchema>;

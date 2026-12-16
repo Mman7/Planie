@@ -1,7 +1,9 @@
 import { ProjectAssigneeSelect } from "./ProjectAssigneeSelect";
+import { zodResolver } from "@hookform/resolvers/zod";
 import { useState } from "react";
+import { useForm, useWatch } from "react-hook-form";
 import { AlertTriangle, ChevronDown, ChevronRight } from "lucide-react";
-import { Priority, TaskStatus, isTaskOutsidePhaseDates, validateDateRange } from "@repo/shared";
+import { Priority, TaskStatus, isTaskOutsidePhaseDates } from "@repo/shared";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -24,45 +26,13 @@ import { Textarea } from "@/components/ui/textarea";
 import type { CurrentUser } from "@/lib/auth";
 import type { CreateTaskPayload, Phase, Project } from "@/lib/planner-types";
 import { priorityLabels, taskStatusLabels } from "../view-common";
-
-const NO_PHASE_VALUE = "__none__";
-const UNASSIGNED_USER = "__unassigned__";
-
-type FormState = {
-  projectId: string;
-  title: string;
-  description: string;
-  phaseId: string;
-  priority: Priority;
-  status: TaskStatus;
-  assigneeId: string;
-  startDate: string;
-  dueDate: string;
-  estimatedMinutes: string;
-};
-
-function buildPayload(form: FormState): CreateTaskPayload {
-  const parsed = form.estimatedMinutes.trim() ? Number(form.estimatedMinutes) : null;
-  return {
-    title: form.title.trim(),
-    description: form.description.trim() || null,
-    phaseId: form.phaseId === NO_PHASE_VALUE ? null : form.phaseId,
-    priority: form.priority,
-    status: form.status,
-    assigneeId: form.assigneeId === UNASSIGNED_USER ? null : form.assigneeId,
-    startDate: form.startDate || null,
-    dueDate: form.dueDate || null,
-    estimatedMinutes: parsed !== null && Number.isFinite(parsed) ? parsed : null,
-  };
-}
-
-function validateCreateForm(form: FormState): string | null {
-  if (!form.title.trim() || !form.projectId) {
-    return "Title and project are required.";
-  }
-  const dateValidation = validateDateRange(form.startDate || null, form.dueDate || null);
-  return dateValidation.valid ? null : (dateValidation.error ?? "Invalid date range.");
-}
+import {
+  buildCreateTaskPayload,
+  createTaskFormSchema,
+  NO_PHASE_VALUE,
+  UNASSIGNED_USER,
+  type CreateTaskFormValues,
+} from "@/lib/planner-form";
 
 function getInitialCreateForm({
   projects,
@@ -76,7 +46,7 @@ function getInitialCreateForm({
   defaultPhaseId?: string | null;
   currentUserId?: string;
   defaultStatus?: TaskStatus;
-}): FormState {
+}): CreateTaskFormValues {
   return {
     projectId: defaultProjectId || (projects[0]?.id ?? ""),
     title: "",
@@ -91,38 +61,8 @@ function getInitialCreateForm({
   };
 }
 
-async function submitCreateTask({
-  form,
-  onCreate,
-  onClose,
-  setError,
-  setSubmitting,
-}: {
-  form: FormState;
-  onCreate: (projectId: string, input: CreateTaskPayload) => Promise<void>;
-  onClose: () => void;
-  setError: (message: string | null) => void;
-  setSubmitting: (value: boolean) => void;
-}) {
-  const validationError = validateCreateForm(form);
-  if (validationError) {
-    setError(validationError);
-    return;
-  }
-  setError(null);
-  setSubmitting(true);
-  try {
-    await onCreate(form.projectId, buildPayload(form));
-    onClose();
-  } catch (err) {
-    setError(err instanceof Error ? err.message : "Failed to create task");
-  } finally {
-    setSubmitting(false);
-  }
-}
-
 function hasOutsidePhaseWarning(
-  form: FormState,
+  form: CreateTaskFormValues,
   selectedPhase: Project["phases"][number] | undefined,
 ) {
   return (
@@ -151,25 +91,55 @@ export function CreateTaskDialog({
   onClose: () => void;
   onCreate: (projectId: string, input: CreateTaskPayload) => Promise<void>;
 }) {
-  const [form, setForm] = useState<FormState>(() =>
-    getInitialCreateForm({
+  const [showScheduling, setShowScheduling] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const {
+    control,
+    handleSubmit,
+    setValue,
+    formState: { errors, isSubmitting },
+  } = useForm<CreateTaskFormValues>({
+    resolver: zodResolver(createTaskFormSchema),
+    defaultValues: getInitialCreateForm({
       projects,
       defaultProjectId,
       defaultPhaseId,
       currentUserId: currentUser?.id,
       defaultStatus,
     }),
-  );
-  const [showScheduling, setShowScheduling] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  });
+  const watchedForm = useWatch({ control });
+  const form: CreateTaskFormValues = {
+    projectId: (watchedForm.projectId ?? defaultProjectId) || (projects[0]?.id ?? ""),
+    title: watchedForm.title ?? "",
+    description: watchedForm.description ?? "",
+    phaseId: watchedForm.phaseId ?? defaultPhaseId ?? NO_PHASE_VALUE,
+    priority: watchedForm.priority ?? Priority.Medium,
+    status: watchedForm.status ?? defaultStatus,
+    assigneeId: watchedForm.assigneeId ?? currentUser?.id ?? UNASSIGNED_USER,
+    startDate: watchedForm.startDate ?? "",
+    dueDate: watchedForm.dueDate ?? "",
+    estimatedMinutes: watchedForm.estimatedMinutes ?? "",
+  };
 
   const phases = projects.find((item) => item.id === form.projectId)?.phases ?? [];
   const selectedPhase = phases.find((item) => item.id === form.phaseId);
   const outsidePhaseWarning = hasOutsidePhaseWarning(form, selectedPhase);
 
-  const patchForm = (patch: Partial<FormState>) => {
-    setForm((prev) => ({ ...prev, ...patch }));
+  const patchForm = (patch: Partial<CreateTaskFormValues>) => {
+    for (const [key, value] of Object.entries(patch)) {
+      setValue(key as keyof CreateTaskFormValues, value as never, { shouldValidate: true });
+    }
+  };
+
+  const submit = async (values: CreateTaskFormValues) => {
+    setError(null);
+    try {
+      await onCreate(values.projectId, buildCreateTaskPayload(values));
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to create task");
+    }
   };
 
   return (
@@ -203,14 +173,18 @@ export function CreateTaskDialog({
             }}
             onPatch={patchForm}
           />
-          {error && <p className="text-xs text-red-600">{error}</p>}
+          {(error || Object.values(errors)[0]) && (
+            <p className="text-xs text-red-600" role="alert">
+              {error ?? Object.values(errors)[0]?.message}
+            </p>
+          )}
         </div>
         <CreateTaskFooter
-          disabled={!form.title.trim() || !form.projectId || submitting}
-          submitting={submitting}
+          disabled={!form.title.trim() || !form.projectId || isSubmitting}
+          submitting={isSubmitting}
           onClose={onClose}
           onSubmit={() => {
-            void submitCreateTask({ form, onCreate, onClose, setError, setSubmitting });
+            void handleSubmit(submit)();
           }}
         />
       </DialogContent>
@@ -248,11 +222,11 @@ function CreateTaskBasicFields({
   currentUser,
   onPatch,
 }: {
-  form: FormState;
+  form: CreateTaskFormValues;
   projects: Project[];
   phases: Phase[];
   currentUser: CurrentUser | null;
-  onPatch: (patch: Partial<FormState>) => void;
+  onPatch: (patch: Partial<CreateTaskFormValues>) => void;
 }) {
   return (
     <>
@@ -299,10 +273,10 @@ function CreateTaskProjectPhaseRow({
   phases,
   onPatch,
 }: {
-  form: FormState;
+  form: CreateTaskFormValues;
   projects: Project[];
   phases: Phase[];
-  onPatch: (patch: Partial<FormState>) => void;
+  onPatch: (patch: Partial<CreateTaskFormValues>) => void;
 }) {
   const selectedProjectName = projects.find((project) => project.id === form.projectId)?.name;
   const selectedPhaseName = phases.find((phase) => phase.id === form.phaseId)?.name;
@@ -359,9 +333,9 @@ function CreateTaskMetaRow({
   currentUser,
   onPatch,
 }: {
-  form: FormState;
+  form: CreateTaskFormValues;
   currentUser: CurrentUser | null;
-  onPatch: (patch: Partial<FormState>) => void;
+  onPatch: (patch: Partial<CreateTaskFormValues>) => void;
 }) {
   return (
     <div className="grid gap-3 sm:grid-cols-3">
@@ -424,11 +398,11 @@ function CreateTaskSchedulingSection({
   onToggle,
   onPatch,
 }: {
-  form: FormState;
+  form: CreateTaskFormValues;
   showScheduling: boolean;
   outsidePhaseWarning: boolean;
   onToggle: () => void;
-  onPatch: (patch: Partial<FormState>) => void;
+  onPatch: (patch: Partial<CreateTaskFormValues>) => void;
 }) {
   return (
     <div className="border-t border-[#e5e7ef] pt-3">

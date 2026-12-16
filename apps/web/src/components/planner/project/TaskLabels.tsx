@@ -1,8 +1,10 @@
-import { useEffect, useState, type SubmitEvent } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { SubmitEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { textField } from "@/lib/form-data";
-import { createLabel, listLabels, setLabelApplied, type TaskLabel } from "@/lib/labels";
+import { createLabel, listLabels, setLabelApplied } from "@/lib/labels";
+import { queryKeys } from "@/lib/query-keys";
 
 export function TaskLabels({
   projectId,
@@ -13,53 +15,53 @@ export function TaskLabels({
   taskId: string;
   readOnly?: boolean;
 }) {
-  const [labels, setLabels] = useState<TaskLabel[]>([]);
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-
-  useEffect(() => {
-    let active = true;
-    void listLabels({ projectId, taskId }).then(
-      (items) => {
-        if (active) setLabels(items);
-      },
-      () => {
-        if (active) setError("Unable to load labels");
-      },
-    );
-    return () => {
-      active = false;
-    };
-  }, [projectId, taskId]);
-
+  const client = useQueryClient();
+  const queryKey = queryKeys.taskLabels(projectId, taskId);
   const scope = { projectId, taskId };
-  async function run(action: () => Promise<TaskLabel[]>) {
-    setBusy(true);
-    setError("");
-    try {
-      setLabels(await action());
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Unable to update labels");
-    } finally {
-      setBusy(false);
-    }
-  }
+  const query = useQuery({
+    queryKey,
+    queryFn: () => listLabels(scope),
+  });
+
+  const applyMutation = useMutation({
+    mutationFn: ({ id, applied }: { id: string; applied: boolean }) =>
+      setLabelApplied(scope, id, applied),
+    onSuccess: (labels) => {
+      client.setQueryData(queryKey, labels);
+    },
+  });
+
+  const createMutation = useMutation({
+    mutationFn: async ({ name, color }: { name: string; color: string }) => {
+      const label = await createLabel(scope, { name, color });
+      return setLabelApplied(scope, label.id, true);
+    },
+    onSuccess: (labels) => {
+      client.setQueryData(queryKey, labels);
+    },
+  });
+
+  const busy = applyMutation.isPending || createMutation.isPending;
+  const mutationError = applyMutation.error ?? createMutation.error;
+  const error = query.isError
+    ? "Unable to load labels"
+    : mutationError instanceof Error
+      ? mutationError.message
+      : mutationError
+        ? "Unable to update labels"
+        : undefined;
 
   function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
     const element = event.currentTarget;
     const form = new FormData(element);
-    void run(async () => {
-      const label = await createLabel(scope, {
-        name: textField(form, "name"),
-        color: textField(form, "color"),
-      });
-      const items = await setLabelApplied(scope, label.id, true);
-      element.reset();
-      return items;
-    });
+    createMutation.mutate(
+      { name: textField(form, "name"), color: textField(form, "color") },
+      { onSuccess: () => element.reset() },
+    );
   }
 
+  const labels = query.data ?? [];
   return (
     <section className="space-y-2 border-t pt-3" aria-label="Task labels">
       <h3 className="text-sm font-semibold">Labels</h3>
@@ -75,7 +77,7 @@ export function TaskLabels({
               aria-pressed={label.applied}
               disabled={busy || readOnly}
               onClick={() => {
-                void run(() => setLabelApplied(scope, label.id, !label.applied));
+                applyMutation.mutate({ id: label.id, applied: !label.applied });
               }}
             >
               <span className="size-2 rounded-full" style={{ backgroundColor: label.color }} />

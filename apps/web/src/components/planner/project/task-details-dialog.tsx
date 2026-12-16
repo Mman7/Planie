@@ -1,12 +1,14 @@
 import { ProjectAssigneeSelect } from "./ProjectAssigneeSelect";
+import { zodResolver } from "@hookform/resolvers/zod";
 import { useState, type ReactNode } from "react";
+import { useForm, useWatch } from "react-hook-form";
 import { format, parseISO } from "date-fns";
 import { TaskComments } from "./TaskComments";
 import { TaskLabels } from "./TaskLabels";
 import { TaskTimeEntries } from "./TaskTimeEntries";
 import { AlertTriangle, ChevronRight, Lock, Plus, X } from "lucide-react";
 import { getBlockingTaskIds, isTaskBlocked, validateTaskDependency } from "@repo/scheduling-engine";
-import { Priority, TaskStatus, isTaskOutsidePhaseDates, validateDateRange } from "@repo/shared";
+import { Priority, TaskStatus, isTaskOutsidePhaseDates } from "@repo/shared";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -35,46 +37,15 @@ import {
   type UpdateTaskPayload,
 } from "@/lib/planner-types";
 import { cn, priorityLabels, statusClasses, taskStatusLabels } from "../view-common";
+import {
+  buildUpdateTaskPayload,
+  NO_PHASE_VALUE,
+  UNASSIGNED_USER,
+  updateTaskFormSchema,
+  type UpdateTaskFormValues,
+} from "@/lib/planner-form";
 
-const NO_PHASE_VALUE = "__none__";
-const UNASSIGNED_USER = "__unassigned__";
-
-type DetailsFormState = {
-  title: string;
-  description: string;
-  phaseId: string;
-  status: TaskStatus;
-  priority: Priority;
-  assigneeId: string;
-  startDate: string;
-  dueDate: string;
-  estimatedMinutes: string;
-};
-
-function buildUpdatePayload(form: DetailsFormState): UpdateTaskPayload {
-  const parsedMin = form.estimatedMinutes.trim() ? Number(form.estimatedMinutes) : null;
-  return {
-    title: form.title.trim(),
-    description: form.description.trim() || null,
-    phaseId: form.phaseId === NO_PHASE_VALUE ? null : form.phaseId,
-    status: form.status,
-    priority: form.priority,
-    assigneeId: form.assigneeId === UNASSIGNED_USER ? null : form.assigneeId,
-    startDate: form.startDate || null,
-    dueDate: form.dueDate || null,
-    estimatedMinutes: parsedMin !== null && Number.isFinite(parsedMin) ? parsedMin : null,
-  };
-}
-
-function validateDetailsForm(form: DetailsFormState): string | null {
-  if (!form.title.trim()) {
-    return "Title is required.";
-  }
-  const dateCheck = validateDateRange(form.startDate || null, form.dueDate || null);
-  return dateCheck.valid ? null : (dateCheck.error ?? "Invalid dates.");
-}
-
-function getInitialDetailsForm(task: Task): DetailsFormState {
+function getInitialDetailsForm(task: Task): UpdateTaskFormValues {
   return {
     title: task.name,
     description: task.description ?? "",
@@ -107,9 +78,29 @@ export function TaskDetailsDialog({
   onRemoveDependency: (taskId: string, dependsOnTaskId: string) => Promise<void>;
   onNavigateToTask: (taskId: string) => void;
 }) {
-  const [form, setForm] = useState<DetailsFormState>(() => getInitialDetailsForm(task));
   const [error, setError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
+  const initialForm = getInitialDetailsForm(task);
+  const {
+    control,
+    handleSubmit,
+    setValue,
+    formState: { errors, isSubmitting },
+  } = useForm<UpdateTaskFormValues>({
+    resolver: zodResolver(updateTaskFormSchema),
+    defaultValues: initialForm,
+  });
+  const watchedForm = useWatch({ control });
+  const form: UpdateTaskFormValues = {
+    title: watchedForm.title ?? initialForm.title,
+    description: watchedForm.description ?? initialForm.description,
+    phaseId: watchedForm.phaseId ?? initialForm.phaseId,
+    status: watchedForm.status ?? initialForm.status,
+    priority: watchedForm.priority ?? initialForm.priority,
+    assigneeId: watchedForm.assigneeId ?? initialForm.assigneeId,
+    startDate: watchedForm.startDate ?? initialForm.startDate,
+    dueDate: watchedForm.dueDate ?? initialForm.dueDate,
+    estimatedMinutes: watchedForm.estimatedMinutes ?? initialForm.estimatedMinutes,
+  };
 
   const allTasks = getAllProjectTasks(project);
   const blocked = isTaskBlocked(task, project.dependencies, allTasks);
@@ -121,27 +112,21 @@ export function TaskDetailsDialog({
       currentPhase ?? { startDate: null, dueDate: null },
     );
 
-  const patchForm = (patch: Partial<DetailsFormState>) => {
-    setForm((prev) => ({ ...prev, ...patch }));
+  const patchForm = (patch: Partial<UpdateTaskFormValues>) => {
+    for (const [key, value] of Object.entries(patch)) {
+      setValue(key as keyof UpdateTaskFormValues, value as never, { shouldValidate: true });
+    }
   };
 
-  const handleSave = async () => {
-    const validationError = validateDetailsForm(form);
-    if (validationError) {
-      setError(validationError);
-      return;
-    }
+  const handleSave = handleSubmit(async (values) => {
     setError(null);
-    setSaving(true);
     try {
-      await onSave(task, buildUpdatePayload(form));
+      await onSave(task, buildUpdateTaskPayload(values));
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to save task");
-    } finally {
-      setSaving(false);
     }
-  };
+  });
 
   return (
     <Dialog
@@ -195,14 +180,14 @@ export function TaskDetailsDialog({
               <TaskComments taskId={task.id} projectId={project.id} userId={currentUser?.id} />
             </TaskSection>
           </div>
-          {error && (
+          {(error || Object.values(errors)[0]) && (
             <p className="mt-2 text-sm text-red-700" role="alert">
-              {error}
+              {error ?? Object.values(errors)[0]?.message}
             </p>
           )}
         </div>
         <TaskDetailsFooter
-          saving={saving}
+          saving={isSubmitting}
           valid={Boolean(form.title.trim())}
           onCancel={onClose}
           onSave={handleSave}
@@ -281,7 +266,7 @@ function TaskSection({ title, summary, subtle, children }: TaskSectionProps) {
   );
 }
 
-function scheduleSummary(form: DetailsFormState) {
+function scheduleSummary(form: UpdateTaskFormValues) {
   const dates = [...new Set([form.startDate, form.dueDate].filter(Boolean))].map((date) =>
     format(parseISO(date), "MMM d"),
   );
@@ -310,9 +295,9 @@ function dependencySummary(task: Task, project: Project, allTasks: Task[]) {
 
 interface TaskHeaderProps {
   project: Project;
-  form: DetailsFormState;
+  form: UpdateTaskFormValues;
   blocked: boolean;
-  onPatch: (patch: Partial<DetailsFormState>) => void;
+  onPatch: (patch: Partial<UpdateTaskFormValues>) => void;
 }
 
 function TaskDetailsHeader({ project, form, blocked, onPatch }: TaskHeaderProps) {
@@ -358,8 +343,8 @@ function TaskStatusPriorityRow({
   form,
   onPatch,
 }: {
-  form: DetailsFormState;
-  onPatch: (patch: Partial<DetailsFormState>) => void;
+  form: UpdateTaskFormValues;
+  onPatch: (patch: Partial<UpdateTaskFormValues>) => void;
 }) {
   return (
     <div className="space-y-1.5">
@@ -421,9 +406,9 @@ function TaskPhaseField({
   project,
   onPatch,
 }: {
-  form: DetailsFormState;
+  form: UpdateTaskFormValues;
   project: Project;
-  onPatch: (patch: Partial<DetailsFormState>) => void;
+  onPatch: (patch: Partial<UpdateTaskFormValues>) => void;
 }) {
   const selectedPhase = project.phases.find((phase) => phase.id === form.phaseId);
 
@@ -457,9 +442,9 @@ function TaskDateRow({
   outsidePhaseWarning,
   onPatch,
 }: {
-  form: DetailsFormState;
+  form: UpdateTaskFormValues;
   outsidePhaseWarning: boolean;
-  onPatch: (patch: Partial<DetailsFormState>) => void;
+  onPatch: (patch: Partial<UpdateTaskFormValues>) => void;
 }) {
   return (
     <>
