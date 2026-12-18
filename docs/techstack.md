@@ -71,10 +71,12 @@ Deployment Cloudflare Worker API and D1
 hosting
 -----------------------------------------------------------------------
 
-The exact package versions should be selected and pinned when the
-repository is scaffolded. Verify current compatibility before
-integrating Better Auth, Drizzle, D1, and the chosen Next.js deployment
-adapter.
+This describes the implemented stack. Version ranges and workspace
+resolutions are maintained in the root and workspace `package.json`
+files and `pnpm-lock.yaml`; consult those files for the versions actually
+installed. The web app uses TanStack Query for server data and Zustand
+for local UI state. The separate Expo mobile app also uses TanStack Query
+and has its own native navigation and session storage.
 
 ---
 
@@ -147,7 +149,16 @@ Potential components:
 Components can be customized in the project rather than treated as an
 opaque hosted UI system.
 
-### Zustand
+### Client state
+
+The web and mobile apps use TanStack Query for remote data. Zustand is
+available for local UI preferences and interaction state; it is not the
+server data cache. The mobile app is an Expo Router / React Native client
+in `apps/mobile`.
+
+<!-- Legacy planning notes below are retained as product context. -->
+
+### Zustand (local UI state)
 
 Role: Client-side shared state management.
 

@@ -2,7 +2,12 @@ import { describe, expect, it } from "vitest";
 import { Priority, ProjectStatus, TaskStatus } from "@repo/shared";
 import type { AIProjectContext } from "../services/project-context.service";
 import { validateTransformedProject } from "../services/project-ai.validation";
-import type { TransformedProject } from "../schemas/project-ai.schema";
+import { isSplitRequest, normalizeSplitTaskReplacements } from "../services/project-ai.service";
+import type { TransformedProject, TransformationIntent } from "../schemas/project-ai.schema";
+import {
+  resolveOperationPolicy,
+  resolveTransformationIntent,
+} from "../services/project-ai.behavior";
 
 const original: AIProjectContext = {
   project: {
@@ -84,6 +89,338 @@ function proposal(): TransformedProject {
     ],
   };
 }
+
+describe("split task proposals", () => {
+  it("detects split instructions", () => {
+    expect(isSplitRequest("split all phases into even smaller tasks")).toBe(true);
+    expect(isSplitRequest("move tasks to a different phase")).toBe(false);
+  });
+
+  it("preserves existing tasks when splitting phases", () => {
+    const candidate = proposal();
+    candidate.tasks = candidate.tasks.filter((task) => task.id !== "task-1");
+
+    const normalized = normalizeSplitTaskReplacements(
+      original,
+      candidate,
+      "split all phases into smaller phases",
+    );
+
+    expect(normalized.tasks.some((task) => task.id === "task-1")).toBe(true);
+  });
+
+  it("turns title-changed existing tasks into replacements only when replacement is explicit", () => {
+    const candidate = proposal();
+    const existingTask = candidate.tasks.find((task) => task.id === "task-1");
+    if (existingTask) existingTask.title = "Build API authentication";
+
+    const normalized = normalizeSplitTaskReplacements(
+      original,
+      candidate,
+      "split all tasks into smaller tasks and replace the original task",
+    );
+    const replacement = normalized.tasks.find((task) => task.ref?.startsWith("split-task-1-"));
+
+    expect(replacement).toMatchObject({ id: null, title: "Build API authentication" });
+  });
+
+  it("preserves an explicitly targeted task removed by a split proposal", () => {
+    const candidate = proposal();
+    candidate.tasks = candidate.tasks.filter((task) => task.id !== "task-1");
+
+    const normalized = normalizeSplitTaskReplacements(
+      original,
+      candidate,
+      "split task task-1 (Build API) into smaller implementation tasks",
+    );
+
+    expect(normalized.tasks.some((task) => task.id === "task-1")).toBe(true);
+  });
+
+  it("preserves the original task for a normal split", () => {
+    const candidate = proposal();
+    const existingTask = candidate.tasks.find((task) => task.id === "task-1");
+    if (existingTask) existingTask.title = "Build API v2";
+
+    const normalized = normalizeSplitTaskReplacements(
+      original,
+      candidate,
+      "split this task into smaller tasks",
+    );
+
+    expect(normalized.tasks.find((task) => task.id === "task-1")?.title).toBe("Build API v2");
+  });
+
+  it("does not normalize normal edit proposals", () => {
+    const candidate = proposal();
+    const existingTask = candidate.tasks.find((task) => task.id === "task-1");
+    if (existingTask) existingTask.title = "Build API v2";
+
+    const normalized = normalizeSplitTaskReplacements(original, candidate, "rename this task");
+
+    expect(normalized.tasks.find((task) => task.id === "task-1")?.title).toBe("Build API v2");
+  });
+});
+
+describe("semantic operation intent", () => {
+  it("resolves named QA and Development merge phases", () => {
+    const mergeOriginal: AIProjectContext = {
+      ...original,
+      phases: [
+        ...original.phases,
+        { id: "qa", name: "QA", description: null, startDate: null, dueDate: null },
+        {
+          id: "development",
+          name: "Development",
+          description: null,
+          startDate: null,
+          dueDate: null,
+        },
+      ],
+    };
+    const intent = resolveTransformationIntent(
+      "I want QA and development phases combine int one",
+      undefined,
+      mergeOriginal,
+    );
+
+    expect(intent.requiresClarification).toBe(false);
+    expect(intent.operations[0]?.operation).toBe("MERGE");
+  });
+
+  it("requires clarification for a generic merge without source entities", () => {
+    const intent = resolveTransformationIntent("Merge all phases", undefined);
+
+    expect(intent.requiresClarification).toBe(true);
+    expect(intent.clarificationReason).toContain("source and destination entities");
+  });
+
+  it("detects multiple operations from natural language", () => {
+    const intent = resolveTransformationIntent(
+      "Duplicate the QA phase and reschedule its tasks",
+      undefined,
+    );
+
+    expect(intent.operations.map((operation) => operation.operation)).toEqual([
+      "RESCHEDULE",
+      "DUPLICATE",
+    ]);
+  });
+
+  it("normalizes remove intents to explicit destructive authorization", () => {
+    const intent = resolveTransformationIntent("", {
+      operations: [
+        {
+          operation: "REMOVE",
+          target: { entityType: "TASK", ids: ["task-1"] },
+          scope: "TARGET_ONLY",
+          requestedChanges: ["Remove task-1"],
+          destructive: false,
+          explicitlyAuthorizedDeletions: [],
+        },
+      ],
+      requiresClarification: false,
+    });
+
+    expect(intent.operations[0]).toMatchObject({
+      destructive: true,
+      explicitlyAuthorizedDeletions: ["task-1"],
+    });
+  });
+
+  it("clarifies generic merge operations without source entities", () => {
+    expect(() =>
+      resolveTransformationIntent("Merge all phases", {
+        operations: [
+          {
+            operation: "MERGE",
+            target: { entityType: "PHASE", ids: [] },
+            scope: "PROJECT_WIDE",
+            requestedChanges: ["Merge all phases"],
+            destructive: true,
+            explicitlyAuthorizedDeletions: [],
+          },
+        ],
+        requiresClarification: false,
+      }),
+    ).toThrow("Choose the source and destination entities");
+  });
+
+  it("accepts recommended quick prompts without a rewrite", () => {
+    const prompts: { instruction: string; operations: string[] }[] = [
+      {
+        instruction:
+          "Split this project into a small number of reasonable, logically ordered phases. Keep existing tasks where possible, assign them to the best-fitting phase, and add only tasks needed to make the phases coherent.",
+        operations: ["SPLIT", "MOVE", "ADD"],
+      },
+      {
+        instruction:
+          "Review this project and add the important missing tasks needed to complete it. Place each task in the most appropriate existing phase, creating a phase only if necessary.",
+        operations: ["MOVE", "ADD"],
+      },
+      {
+        instruction:
+          "Identify tasks that are too broad and break them into smaller, actionable tasks while preserving the project's overall structure.",
+        operations: ["SPLIT"],
+      },
+      {
+        instruction:
+          "Review the order of the project's phases and tasks, then arrange them into a practical sequence that reflects their dependencies.",
+        operations: ["REORDER"],
+      },
+    ];
+    const ambiguous: TransformationIntent = {
+      operations: [],
+      requiresClarification: true,
+      clarificationReason: "Which phase or task should change?",
+    };
+
+    for (const prompt of prompts) {
+      const intent = resolveTransformationIntent(prompt.instruction, ambiguous, original);
+      expect(intent.requiresClarification).toBe(false);
+      expect(intent.operations.map((operation) => operation.operation)).toEqual(prompt.operations);
+    }
+  });
+
+  it("keeps existing tasks when a quick prompt breaks work into smaller tasks", () => {
+    const candidate = proposal();
+    candidate.tasks = candidate.tasks.filter((task) => task.id !== "task-1");
+    candidate.tasks.push({
+      id: null,
+      ref: "task-detail",
+      phaseId: "phase-1",
+      phaseRef: null,
+      title: "Define the API contract",
+      description: null,
+      status: TaskStatus.Todo,
+      priority: Priority.Medium,
+      estimatedMinutes: null,
+      startDate: null,
+      dueDate: null,
+      dependencies: [],
+    });
+
+    const normalized = normalizeSplitTaskReplacements(
+      original,
+      candidate,
+      "Identify tasks that are too broad and break them into smaller, actionable tasks while preserving the project's overall structure.",
+    );
+
+    expect(normalized.tasks.some((task) => task.id === "task-1")).toBe(true);
+    expect(normalized.tasks.some((task) => task.ref === "task-detail")).toBe(true);
+  });
+
+  it("recognizes plural status updates", () => {
+    const intent: TransformationIntent = {
+      operations: [
+        {
+          operation: "UPDATE",
+          target: { entityType: "TASK", ids: ["task-1"] },
+          scope: "TARGET_ONLY",
+          requestedChanges: ["Update task priorities and statuses"],
+          destructive: false,
+          explicitlyAuthorizedDeletions: [],
+        },
+      ],
+      requiresClarification: false,
+    };
+
+    const policy = resolveOperationPolicy(original, proposal(), intent);
+    expect(policy.permissions.update).toContain("task.status");
+  });
+
+  it("limits reschedule policies to date fields", () => {
+    const candidate = proposal();
+    const intent: TransformationIntent = {
+      operations: [
+        {
+          operation: "RESCHEDULE",
+          target: { entityType: "TASK", ids: ["task-1"] },
+          scope: "TARGET_ONLY",
+          requestedChanges: ["Move the due date to 2026-12-12"],
+          destructive: false,
+          explicitlyAuthorizedDeletions: [],
+        },
+      ],
+      requiresClarification: false,
+    };
+
+    const policy = resolveOperationPolicy(original, candidate, intent);
+    expect(policy.permissions.update).toContain("task.dueDate");
+    expect(policy.permissions.delete).toEqual([]);
+  });
+
+  it("requires explicit IDs for merge deletion", () => {
+    const intent: TransformationIntent = {
+      operations: [
+        {
+          operation: "MERGE",
+          target: { entityType: "PHASE", ids: ["phase-1", "phase-2"] },
+          scope: "TARGET_ONLY",
+          requestedChanges: ["Merge phase-1 and phase-2"],
+          destructive: true,
+          explicitlyAuthorizedDeletions: [],
+        },
+      ],
+      requiresClarification: false,
+    };
+
+    const policy = resolveOperationPolicy(original, proposal(), intent);
+    expect(policy.permissions.delete).toEqual([]);
+  });
+});
+
+describe("operation policy preservation", () => {
+  it("rejects task title changes during a MOVE operation", () => {
+    const candidate = proposal();
+    const task = candidate.tasks.find((item) => item.id === "task-1");
+    if (task) task.title = "Renamed by AI";
+    const intent: TransformationIntent = {
+      operations: [
+        {
+          operation: "MOVE",
+          target: { entityType: "TASK", ids: ["task-1"] },
+          scope: "TARGET_ONLY",
+          requestedChanges: ["Move task-1 to phase-1"],
+          destructive: false,
+          explicitlyAuthorizedDeletions: [],
+        },
+      ],
+      requiresClarification: false,
+    };
+    const policy = resolveOperationPolicy(original, candidate, intent);
+
+    expect(() => {
+      validateTransformedProject(original, candidate, { policy });
+    }).toThrow("protected field title");
+  });
+
+  it("rejects missing tasks for a SPLIT_PHASE operation", () => {
+    const candidate = proposal();
+    candidate.tasks = candidate.tasks.filter((task) => task.id !== "task-1");
+    const intent: TransformationIntent = {
+      operations: [
+        {
+          operation: "SPLIT",
+          target: { entityType: "PHASE", ids: ["phase-1"] },
+          scope: "TARGET_ONLY",
+          requestedChanges: ["Split phase-1 into smaller phases"],
+          destructive: false,
+          explicitlyAuthorizedDeletions: [],
+        },
+      ],
+      requiresClarification: false,
+    };
+    const policy = resolveOperationPolicy(original, candidate, intent);
+
+    expect(() => {
+      validateTransformedProject(original, candidate, {
+        allowDeletions: true,
+        policy,
+      });
+    }).toThrow("removed without authorization");
+  });
+});
 
 describe("validateTransformedProject", () => {
   it("accepts new referenced entities and preserves existing completed tasks", () => {

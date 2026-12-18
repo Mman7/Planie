@@ -1,5 +1,9 @@
-import { z } from "zod";
-import { isProjectArchived, Priority, ProjectStatus, TaskStatus } from "@repo/shared";
+import {
+  isProjectArchived,
+  type Priority,
+  type ProjectStatus,
+  type TaskStatus,
+} from "@repo/shared";
 import type { Database } from "@repo/database";
 import {
   AppError,
@@ -15,26 +19,122 @@ import { AIProviderError, type AIProvider } from "../types/ai.types";
 import {
   transformedProjectGeminiSchema,
   transformedProjectSchema,
+  type TransformationIntent,
   type TransformedProject,
 } from "../schemas/project-ai.schema";
-import {
-  buildProjectTransformationPrompt,
-  DEFAULT_CONSTRAINTS,
-} from "../prompts/project-transformation.prompt";
+import { buildProjectTransformationPrompt } from "../prompts/project-transformation.prompt";
 import { createProjectAiRepository } from "../repositories/project-ai.repository";
+import { validateTransformedProject } from "./project-ai.validation";
 import {
   loadProjectSnapshot,
   type ProjectSnapshot,
 } from "../../planning/project-snapshot.repository";
-import { validateTransformedProject } from "./project-ai.validation";
 import { createProjectContext, type AIProjectContext } from "./project-context.service";
-
+import {
+  resolveOperationPolicy,
+  resolveTransformationIntent,
+  type OperationPolicy,
+} from "./project-ai.behavior";
 const PROPOSAL_TTL_MS = 15 * 60 * 1000;
 const PROPOSAL_NOT_FOUND = "Proposal not found or expired";
 const NOT_FOUND = "Project not found";
 
-function allowsDeletion(instruction: string): boolean {
-  return /\b(delete|remove|discard|merge|combine|split)\b/i.test(instruction);
+export function isSplitRequest(instruction: string): boolean {
+  return /\b(split|break\s*down|decompose|smaller|granular|granularity)\b|\bbreak\b(?:\s+\w+){0,4}\s+into\b/i.test(
+    instruction,
+  );
+}
+
+export function isPhaseSplitRequest(instruction: string): boolean {
+  return /\b(split|break\s*down|decompose|smaller|granular|granularity)\b[^.\n]*(phase|phases)/i.test(
+    instruction,
+  );
+}
+
+function restoreMissingTasks(
+  original: AIProjectContext,
+  proposal: TransformedProject,
+): TransformedProject {
+  const proposedIds = new Set(proposal.tasks.flatMap((task) => (task.id ? [task.id] : [])));
+  const missingOriginalTasks = original.tasks
+    .filter((task) => !proposedIds.has(task.id))
+    .map((task) => ({
+      id: task.id,
+      ref: null,
+      phaseId: task.phaseId,
+      phaseRef: null,
+      title: task.title,
+      description: task.description,
+      status: task.status,
+      priority: task.priority,
+      estimatedMinutes: task.estimatedMinutes,
+      startDate: task.startDate,
+      dueDate: task.dueDate,
+      dependencies: task.dependencies,
+    }));
+  if (missingOriginalTasks.length === 0) return proposal;
+  return { ...proposal, tasks: [...proposal.tasks, ...missingOriginalTasks] };
+}
+
+export function normalizeSplitTaskReplacements(
+  original: AIProjectContext,
+  proposal: TransformedProject,
+  instruction: string,
+): TransformedProject {
+  if (!isSplitRequest(instruction)) return proposal;
+  if (isPhaseSplitRequest(instruction)) return restoreMissingTasks(original, proposal);
+
+  const originalTasks = new Map(original.tasks.map((task) => [task.id, task]));
+  const explicitReplace = /\b(replace|replace the original|replace it)\b/i.test(instruction);
+  if (!explicitReplace) return restoreMissingTasks(original, proposal);
+
+  const tasks = proposal.tasks.map((task, index) => {
+    if (!task.id) return task;
+    const originalTask = originalTasks.get(task.id);
+    if (!originalTask || originalTask.title === task.title) return task;
+    return {
+      ...task,
+      id: null,
+      ref: `split-${task.id}-${String(index + 1)}`,
+    };
+  });
+  return { ...proposal, tasks };
+}
+
+interface PreparedProposal {
+  result: TransformedProject;
+  intent: TransformationIntent;
+  policy: OperationPolicy;
+}
+
+interface StoredProposal {
+  proposed: TransformedProject;
+  policy: OperationPolicy | null;
+}
+
+function prepareProposal(
+  original: AIProjectContext,
+  providerResult: TransformedProject,
+  instruction: string,
+  aiIntent: TransformationIntent | undefined,
+): PreparedProposal {
+  const intent = resolveTransformationIntent(instruction, aiIntent, original);
+  const result = normalizeSplitTaskReplacements(original, providerResult, instruction);
+  if (result.status) assertTransformAllowed(result.status);
+  const policy = resolveOperationPolicy(original, result, intent);
+  validateTransformedProject(original, result, {
+    allowDeletions: policy.permissions.delete.length > 0,
+    policy,
+  });
+  return { result, intent, policy };
+}
+
+function parseStoredProposal(proposalText: string): StoredProposal {
+  const stored = JSON.parse(proposalText) as
+    | { kind: "planie-transformation-v1"; project: TransformedProject; policy: OperationPolicy }
+    | TransformedProject;
+  if ("kind" in stored) return { proposed: stored.project, policy: stored.policy };
+  return { proposed: stored, policy: null };
 }
 
 function assertTransformAllowed(status: string, role?: ProjectSnapshot["project"]["accessRole"]) {
@@ -44,21 +144,6 @@ function assertTransformAllowed(status: string, role?: ProjectSnapshot["project"
       "PROJECT_ARCHIVED",
       "Use project settings to archive or restore a project",
     );
-}
-
-function validateNewMilestones(record: ProjectSnapshot, proposal: TransformedProject) {
-  const key = ({ dueDate, title }: { dueDate: string; title: string }) =>
-    JSON.stringify([dueDate, title.trim().toLowerCase()]);
-  const seen = new Set(record.milestones.map(key));
-  for (const item of proposal.newMilestones ?? []) {
-    const value = key(item);
-    if (seen.has(value))
-      throw new ConflictError(
-        "DUPLICATE_MILESTONE",
-        "The AI proposal contains a duplicate milestone",
-      );
-    seen.add(value);
-  }
 }
 
 function transformationPrompt(
@@ -103,8 +188,8 @@ function contextFrom(record: ProjectSnapshot): AIProjectContext {
     project: {
       name: record.project.name,
       description: record.project.description,
-      status: z.enum(ProjectStatus).parse(record.project.status),
-      priority: z.enum(Priority).parse(record.project.priority),
+      status: record.project.status as unknown as ProjectStatus,
+      priority: record.project.priority as unknown as Priority,
       startDate: record.project.startDate,
       dueDate: record.project.dueDate,
       color: record.project.color,
@@ -127,8 +212,8 @@ function contextFrom(record: ProjectSnapshot): AIProjectContext {
         phaseId: task.phaseId,
         title: task.title,
         description: task.description,
-        status: z.enum(TaskStatus).parse(task.status),
-        priority: z.enum(Priority).parse(task.priority),
+        status: task.status as unknown as TaskStatus,
+        priority: task.priority as unknown as Priority,
         estimatedMinutes: task.estimatedMinutes,
         startDate: task.startDate,
         dueDate: task.dueDate,
@@ -144,6 +229,18 @@ function snapshot(context: AIProjectContext): string {
 
 function staleProposal() {
   return new ConflictError("STALE_PROPOSAL", "Project changed after this proposal was generated");
+}
+
+function assertDestructiveAcknowledged(
+  policy: OperationPolicy | null,
+  acknowledgeDeletions: boolean,
+): void {
+  if (policy && policy.permissions.delete.length > 0 && !acknowledgeDeletions) {
+    throw new ConflictError(
+      "DESTRUCTIVE_CONFIRMATION_REQUIRED",
+      "Acknowledge the proposed deletions before confirming this proposal.",
+    );
+  }
 }
 
 function expiredProposal() {
@@ -214,10 +311,7 @@ function changeSummary(original: AIProjectContext, proposal: TransformedProject)
     if (fields.length) updated.push({ type: "phase", id: phase.id, title: phase.name, fields });
   }
   const oldIds = new Set([...oldPhases.keys(), ...oldTasks.keys()]);
-  const nextIds = new Set([
-    ...entityIds(proposal.phases),
-    ...entityIds(proposal.tasks),
-  ]);
+  const nextIds = new Set([...entityIds(proposal.phases), ...entityIds(proposal.tasks)]);
   return { added, updated, removed: [...oldIds].filter((id) => !nextIds.has(id)) };
 }
 
@@ -370,6 +464,70 @@ function appendTaskChanges(
   }
 }
 
+interface SaveProposalResponseInput {
+  repository: ReturnType<typeof createProjectAiRepository>;
+  ownerId: string;
+  projectId: string;
+  originalSnapshot: string;
+  projectRevision: number;
+  original: AIProjectContext;
+  summary: string;
+  result: TransformedProject;
+  intent: TransformationIntent;
+  policy: OperationPolicy;
+  includeDebug: boolean;
+  startedAt: number;
+  instruction: string;
+}
+
+async function saveProposalResponse(input: SaveProposalResponseInput) {
+  const proposalId = crypto.randomUUID();
+  await input.repository.saveProposal({
+    id: proposalId,
+    ownerId: input.ownerId,
+    projectId: input.projectId,
+    originalSnapshot: input.originalSnapshot,
+    projectRevision: input.projectRevision,
+    proposal: {
+      kind: "planie-transformation-v1",
+      project: input.result,
+      intent: input.intent,
+      policy: input.policy,
+    },
+    expiresAt: Date.now() + PROPOSAL_TTL_MS,
+  });
+  const expiresAt = new Date(Date.now() + PROPOSAL_TTL_MS).toISOString();
+  const response = {
+    proposalId,
+    summary: input.summary,
+    originalProject: input.original,
+    proposedProject: { project: input.result },
+    changes: changeSummary(input.original, input.result),
+    fieldChanges: fieldChanges(input.original, input.result),
+    expiresAt,
+  };
+  if (!input.includeDebug) return response;
+  return {
+    ...response,
+    debug: {
+      provider: "Gemini",
+      model: undefined,
+      durationMs: Date.now() - input.startedAt,
+      generatedAt: new Date().toISOString(),
+      responseStatus: "success",
+      stages: {
+        projectContext: input.original,
+        userInstruction: input.instruction,
+        rawProviderResponse: null,
+        parsedStructuredJson: input.result,
+        zodValidation: "passed",
+        domainValidation: "passed",
+        finalProposedProject: input.result,
+      },
+    },
+  };
+}
+
 export function createProjectAiService(database: Database, provider: AIProvider) {
   const repository = createProjectAiRepository(database);
   async function pendingProposal(ownerId: string, projectId: string, proposalId: string) {
@@ -393,58 +551,43 @@ export function createProjectAiService(database: Database, provider: AIProvider)
           413,
         );
       }
-      const result = await provider
+      const generated = await provider
         .generateStructuredOutput({
           prompt,
           schema: transformedProjectGeminiSchema,
           maxOutputTokens: 16_384,
-          parse: (value) => transformedProjectSchema.parse(value).project,
+          parse: (value) => transformedProjectSchema.parse(value),
         })
         .catch(mapAiProviderError);
-      if (result.status) assertTransformAllowed(result.status);
-      validateTransformedProject(original, result, { allowDeletions: allowsDeletion(instruction) });
-      validateNewMilestones(record, result);
-      const proposalId = crypto.randomUUID();
-      await repository.saveProposal({
-        id: proposalId,
+      const { summary, project: providerResult, intent: aiIntent } = generated;
+      const { result, intent, policy } = prepareProposal(
+        original,
+        providerResult,
+        instruction,
+        aiIntent,
+      );
+      return saveProposalResponse({
+        repository,
         ownerId,
         projectId,
         originalSnapshot: snapshot(original),
         projectRevision: record.project.assistantRevision,
-        proposal: result,
-        expiresAt: Date.now() + PROPOSAL_TTL_MS,
+        original,
+        summary,
+        result,
+        intent,
+        policy,
+        includeDebug,
+        startedAt,
+        instruction,
       });
-      return {
-        proposalId,
-        originalProject: original,
-        proposedProject: { project: result },
-        changes: changeSummary(original, result),
-        fieldChanges: fieldChanges(original, result),
-        ...(includeDebug
-          ? {
-              debug: {
-                provider: "Gemini",
-                model: undefined,
-                durationMs: Date.now() - startedAt,
-                generatedAt: new Date().toISOString(),
-                responseStatus: "success",
-                stages: {
-                  projectContext: original,
-                  userInstruction: instruction,
-                  constraints: DEFAULT_CONSTRAINTS,
-                  rawProviderResponse: null,
-                  parsedStructuredJson: result,
-                  zodValidation: "passed",
-                  domainValidation: "passed",
-                  finalProposedProject: result,
-                },
-              },
-            }
-          : {}),
-        expiresAt: new Date(Date.now() + PROPOSAL_TTL_MS).toISOString(),
-      };
     },
-    async confirm(ownerId: string, projectId: string, proposalId: string) {
+    async confirm(
+      ownerId: string,
+      projectId: string,
+      proposalId: string,
+      acknowledgeDeletions = false,
+    ) {
       const proposalRecord = await pendingProposal(ownerId, projectId, proposalId);
       const current = await loadProjectSnapshot(database, ownerId, projectId);
       if (!current) throw new NotFoundError("PROJECT_NOT_FOUND", NOT_FOUND);
@@ -459,12 +602,13 @@ export function createProjectAiService(database: Database, provider: AIProvider)
         await pendingProposal(ownerId, projectId, proposalId);
         throw staleProposal();
       }
-      const proposed = transformedProjectSchema.parse({
-        project: JSON.parse(proposalRecord.proposal) as unknown,
-      }).project;
+      const { proposed, policy: storedPolicy } = parseStoredProposal(proposalRecord.proposal);
+      assertDestructiveAcknowledged(storedPolicy, acknowledgeDeletions);
       if (proposed.status) assertTransformAllowed(proposed.status);
-      validateTransformedProject(original, proposed, { allowDeletions: true });
-      validateNewMilestones(current, proposed);
+      validateTransformedProject(original, proposed, {
+        allowDeletions: (storedPolicy?.permissions.delete.length ?? 0) > 0,
+        policy: storedPolicy ?? undefined,
+      });
       const taskIds = generatedIds(proposed.tasks);
       const phaseIds = generatedIds(proposed.phases);
       await repository

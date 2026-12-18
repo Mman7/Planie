@@ -156,6 +156,7 @@ async function transformationFixture(asEditor = false) {
     database,
     provider([
       {
+        summary: "Add a review phase",
         project: {
           name: "Release planning",
           description: "Proposed description",

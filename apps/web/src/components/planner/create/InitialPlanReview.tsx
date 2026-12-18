@@ -25,6 +25,7 @@ export function InitialPlanReview({
   const saving = useRef(false);
   const [applied, setApplied] = useState(false);
   const [error, setError] = useState("");
+  const [destructiveAcknowledged, setDestructiveAcknowledged] = useState(false);
   async function decide(apply: boolean) {
     if (saving.current) return;
     saving.current = true;
@@ -33,7 +34,11 @@ export function InitialPlanReview({
     try {
       if (apply) {
         if (!applied) {
-          await confirmProjectTransformation(projectId, proposal.proposalId);
+          await confirmProjectTransformation(
+            projectId,
+            proposal.proposalId,
+            destructiveAcknowledged,
+          );
           setApplied(true);
         }
         await onApplied();
@@ -55,7 +60,11 @@ export function InitialPlanReview({
         description="Check the proposed milestones and tasks before applying them."
       />
       <div className="space-y-4 rounded-lg border bg-white p-4">
-        <ProposalPreview proposal={proposal} />
+        <ProposalPreview
+          proposal={proposal}
+          destructiveAcknowledged={destructiveAcknowledged}
+          onDestructiveAcknowledgedChange={setDestructiveAcknowledged}
+        />
         {error && (
           <p role="alert" className="text-sm text-destructive">
             {error}
@@ -63,7 +72,7 @@ export function InitialPlanReview({
         )}
         <div className="flex flex-wrap gap-2">
           <Button
-            disabled={busy}
+            disabled={busy || (proposal.changes.removed.length > 0 && !destructiveAcknowledged)}
             onClick={() => {
               void decide(true);
             }}

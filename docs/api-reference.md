@@ -190,6 +190,16 @@ The [Assistant](assistant.md), [Inbox](inbox.md), [project collaboration](projec
 [project templates](project-templates.md), and [Settings and account](settings-and-account.md)
 guides document those feature APIs.
 
+Other registered project routes include phase and task reordering, milestones,
+task comments, project labels, and task time entries. The API also registers
+project invitations and membership, account deletion, inbox/activity, templates,
+AI transformations, and the AI playground. These routes are implemented under
+`apps/api/src/modules/`; this reference currently focuses on core projects and
+planning plus the linked feature guides. Check the route modules and
+`postman/openapi.yaml` when adding or changing endpoints. The OpenAPI document
+is the source for the generated Postman collection and should describe every
+public route.
+
 The root [README](../README.md) explains local setup and includes instructions
 for generating and importing the Postman collection. The full request
 validation rules live in

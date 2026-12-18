@@ -150,20 +150,25 @@ function dependencyStatements({
   const removal = allTaskIds.length
     ? [database.delete(taskDependencies).where(inArray(taskDependencies.taskId, allTaskIds))]
     : [];
+  const proposedTaskIds = new Set(allTaskIds);
   const additions = replacementTasks.flatMap((task) => {
     const taskId = task.id ?? taskIds.get(task.ref ?? "");
     if (!taskId) return [];
-    return task.dependencies.map((dependency) =>
-      database
-        .insert(taskDependencies)
-        .values({
-          id: crypto.randomUUID(),
-          taskId,
-          dependsOnTaskId: taskIds.get(dependency) ?? dependency,
-          createdAt: now,
-        })
-        .onConflictDoNothing(),
-    );
+    return task.dependencies.flatMap((dependency) => {
+      const dependsOnTaskId = taskIds.get(dependency) ?? dependency;
+      if (!proposedTaskIds.has(dependsOnTaskId)) return [];
+      return [
+        database
+          .insert(taskDependencies)
+          .values({
+            id: crypto.randomUUID(),
+            taskId,
+            dependsOnTaskId,
+            createdAt: now,
+          })
+          .onConflictDoNothing(),
+      ];
+    });
   });
   return [...removal, ...additions];
 }

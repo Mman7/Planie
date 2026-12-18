@@ -1,5 +1,14 @@
 AI Project Planner — Architecture & File Structure
 Target architecture for the AI Project Planner MVP.
+
+> **Status:** This is a historical target architecture, not a map of the
+> current repository. The sample file trees and proposed endpoints below are
+> illustrative and may not exist. For the implemented layout, see
+> `apps/web/src/app`, `apps/web/src/components`, `apps/api/src/modules`,
+> `apps/mobile/app`, `apps/mobile/src/features`, and `packages/*/src`.
+> In particular, the proposed revisions routes are not registered API
+> endpoints. Live route registration is in `apps/api/src/app.ts` and its
+> composed route modules.
 This project uses a modular monolith architecture inside a pnpm monorepo.
 The frontend, API, database, AI integration, shared contracts, and scheduling engine are separated by responsibility without introducing microservices prematurely.
 ---

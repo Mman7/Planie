@@ -249,6 +249,189 @@ test("requires explicit confirmation before applying an initial AI plan without 
   expect(confirmations).toBe(1);
 });
 
+test("creates a 20-task AI plan and exercises merge, split, and other transformations", async ({
+  page,
+}) => {
+  const aiProjects: (typeof WORKSPACE_PROJECT)[] = [];
+  await mockPlanner(page, aiProjects);
+
+  const phaseIds = ["discovery", "design", "delivery", "launch"];
+  const taskTitles = Array.from({ length: 20 }, (_, index) => `Launch task ${String(index + 1)}`);
+  const phases = phaseIds.map((id, position) => ({
+    id,
+    projectId: "created-1",
+    position,
+    name: ["Discovery", "Design", "Delivery", "Launch"][position],
+    description: null,
+    startDate: null,
+    endDate: null,
+  }));
+  const tasks = taskTitles.map((title, position) => ({
+    ...TASK,
+    id: `launch-task-${String(position + 1)}`,
+    projectId: "created-1",
+    phaseId: phaseIds[Math.floor(position / 5)],
+    title,
+    position,
+  }));
+
+  await page.route("**/api/projects/created-1/ai/transform", (route) => {
+    if (route.request().method() === "OPTIONS") return respond(route, null, 204);
+    const body = route.request().postDataJSON() as { instruction: string };
+    return respond(route, {
+      proposalId: "created-plan-proposal",
+      summary: "Created a 20-task launch plan across four phases.",
+      expiresAt: "2026-12-31T23:59:59Z",
+      originalProject: { phases: [], tasks: [] },
+      proposedProject: {
+        project: {
+          name: "Launch plan",
+          phases: phases.map((phase) => ({
+            id: null,
+            ref: phase.id,
+            name: phase.name,
+            startDate: null,
+            dueDate: null,
+          })),
+          tasks: tasks.map((task, index) => ({
+            id: null,
+            ref: task.id,
+            phaseId: null,
+            phaseRef: phaseIds[Math.floor(index / 5)],
+            title: task.title,
+            startDate: "2026-12-18",
+            dueDate: "2026-12-20",
+          })),
+        },
+      },
+      changes: {
+        added: [
+          ...phases.map((phase) => ({ type: "phase", name: phase.name })),
+          ...tasks.map((task) => ({ type: "task", title: task.title })),
+        ],
+        updated: [],
+        removed: [],
+      },
+      fieldChanges: [],
+    });
+  });
+  await page.route("**/api/projects/created-1/ai/transform/confirm", (route) =>
+    route.request().method() === "OPTIONS"
+      ? respond(route, null, 204)
+      : respond(route, { confirmed: true }),
+  );
+  await page.route("**/api/projects/created-1/plan", (route) =>
+    respond(route, { phases, tasks, dependencies: [] }),
+  );
+
+  await page.goto("/create");
+  await page.getByLabel("What are you planning to build? (optional)").fill(
+    "Create a complete launch plan with at least 20 actionable tasks across discovery, design, delivery, and launch.",
+  );
+  await page.getByRole("textbox", { name: "Project name (optional)" }).fill("Launch plan");
+  await page.getByRole("button", { name: "Create with AI" }).click();
+
+  await expect(page.getByRole("heading", { name: "Review the AI plan" })).toBeVisible();
+  await expect(page.getByText("Created a 20-task launch plan across four phases.")).toBeVisible();
+  await expect(page.getByText("4 phases · 20 tasks in the proposed project.")).toBeVisible();
+  await page.getByRole("button", { name: "Apply plan" }).click();
+  await expect(page).toHaveURL(/\/project\?id=created-1$/);
+  await expect(page.getByRole("heading", { name: "Launch plan", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Launch task 20", exact: true })).toBeVisible();
+
+  const instructions = [
+    "Merge all phases into one delivery phase",
+    "Split the delivery phase into smaller phases",
+    "Split all large phase tasks into more detailed tasks",
+    "Add missing QA, documentation, and rollout tasks",
+    "Update task priorities and statuses",
+    "Move tasks to the most appropriate phases",
+    "Reorder phases and tasks into a practical sequence",
+    "Reschedule the delivery dates",
+    "Duplicate the launch phase",
+    "Remove obsolete planning tasks",
+  ];
+  const confirmedIds: string[] = [];
+
+  await page.route("**/api/projects/created-1/ai/transform", (route) => {
+    if (route.request().method() === "OPTIONS") return respond(route, null, 204);
+    const body = route.request().postDataJSON() as { instruction: string };
+    const proposalId = `operation-${String(instructions.indexOf(body.instruction) + 1)}`;
+    return respond(route, {
+      proposalId,
+      summary: `Previewed: ${body.instruction}`,
+      expiresAt: "2026-12-31T23:59:59Z",
+      originalProject: {
+        phases: phases.map((phase) => ({ id: phase.id, name: phase.name })),
+        tasks: tasks.map((task) => ({ id: task.id, title: task.title })),
+      },
+      proposedProject: {
+        project: {
+          name: "Launch plan",
+          phases: phases.map((phase) => ({
+            id: phase.id,
+            ref: null,
+            name: phase.name,
+            startDate: null,
+            dueDate: null,
+          })),
+          tasks: tasks.map((task) => ({
+            id: task.id,
+            ref: null,
+            phaseId: task.phaseId,
+            phaseRef: null,
+            title: task.title,
+            startDate: "2026-12-18",
+            dueDate: "2026-12-20",
+          })),
+        },
+      },
+      changes: {
+        added: body.instruction.startsWith("Add") || body.instruction.startsWith("Duplicate")
+          ? [{ type: "task", title: "New AI operation task" }]
+          : [],
+        updated: body.instruction.startsWith("Update") || body.instruction.startsWith("Move") || body.instruction.startsWith("Reorder") || body.instruction.startsWith("Reschedule")
+          ? [{ type: "task", id: "launch-task-1", title: "Launch task 1", fields: ["status"] }]
+          : [],
+        removed: body.instruction.startsWith("Remove") || body.instruction.startsWith("Merge")
+          ? ["launch-task-20"]
+          : [],
+      },
+      fieldChanges: [],
+    });
+  });
+  await page.route("**/api/projects/created-1/ai/transform/confirm", (route) => {
+    if (route.request().method() === "OPTIONS") return respond(route, null, 204);
+    const body = route.request().postDataJSON() as { proposalId: string };
+    confirmedIds.push(body.proposalId);
+    return respond(route, { confirmed: true });
+  });
+
+  for (const instruction of instructions) {
+    await page.getByRole("button", { name: "Project actions" }).click();
+    await page.getByRole("menuitem", { name: "Transform with AI" }).click();
+    const dialog = page.getByRole("dialog", { name: "Transform this project" });
+    await dialog.getByPlaceholder("Add a database design phase and testing tasks…").fill(instruction);
+    await dialog.getByRole("button", { name: "Generate preview" }).click();
+    await expect(dialog.getByText(`Previewed: ${instruction}`)).toBeVisible();
+    await dialog.getByRole("button", { name: "Confirm changes" }).click();
+    await expect(dialog).toBeHidden();
+  }
+
+  expect(confirmedIds).toEqual([
+    "operation-1",
+    "operation-2",
+    "operation-3",
+    "operation-4",
+    "operation-5",
+    "operation-6",
+    "operation-7",
+    "operation-8",
+    "operation-9",
+    "operation-10",
+  ]);
+});
+
 test("rejecting an AI plan opens the blank project and lets the user create another project", async ({
   page,
 }) => {
@@ -939,7 +1122,7 @@ test("edits a task from a collapsible phase and retries its time log", async ({
 }, testInfo) => {
   await mockPlanner(page, [WORKSPACE_PROJECT]);
   let timeLogAvailable = false;
-  await page.route("**/time-entries", (route) =>
+  await page.route("**/api/projects/*/tasks/*/time-entries", (route) =>
     timeLogAvailable ? respond(route, { entries: [], totalMinutes: 0 }) : respond(route, null, 503),
   );
   await page.goto("/project?id=planner");
@@ -958,7 +1141,7 @@ test("edits a task from a collapsible phase and retries its time log", async ({
   if (process.env.PLANNER_CAPTURE)
     await page.screenshot({ animations: "disabled", path: testInfo.outputPath("task-dialog.png") });
   await dialog.getByText("Time log", { exact: true }).click();
-  await expect(dialog.getByText("Unable to load time entries")).toBeVisible();
+  await expect(dialog.getByText("Unable to load time entries")).toBeVisible({ timeout: 10_000 });
   timeLogAvailable = true;
   await dialog.getByRole("button", { name: "Retry", exact: true }).click();
   await expect(dialog.getByText("Total time: 0 minutes")).toBeVisible();

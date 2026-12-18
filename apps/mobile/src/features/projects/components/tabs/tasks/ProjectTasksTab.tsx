@@ -27,6 +27,14 @@ import { CreateTaskSheet } from "./CreateTaskSheet";
 import { MoveTaskSheet } from "./MoveTaskSheet";
 import { PlanPhaseCard } from "./PlanPhaseCard";
 
+function getValidOrderedPhases(phases: ApiPhase[]) {
+  return sortPhases(phases).filter((phase) => typeof phase.id === "string" && phase.id.length > 0);
+}
+
+function getPhaseKey(phase: ApiPhase) {
+  return phase.id || `phase-${String(phase.position)}-${phase.name}`;
+}
+
 function getBlockedTaskIds(tasks: ApiTask[], dependencies: ApiDependency[]) {
   const taskStatusMap = new Map(tasks.map((t) => [t.id, t.status]));
   return new Set(
@@ -323,7 +331,7 @@ export function ProjectTasksTab({
 
   const { removePhase, toggleTaskStatus, quickCreateTask } = usePlanTabMutations(projectId);
   const blockedTaskIds = getBlockedTaskIds(tasks, dependencies);
-  const orderedPhases = sortPhases(phases);
+  const orderedPhases = getValidOrderedPhases(phases);
   const unassigned = tasksInPhase(tasks, null);
   const doneCount = tasks.filter((t) => t.status === TaskStatus.Completed).length;
   const progressPct = tasks.length > 0 ? Math.round((doneCount / tasks.length) * 100) : 0;
@@ -362,7 +370,7 @@ export function ProjectTasksTab({
         containerStyle={{ flex: 1 }}
         style={{ flex: 1 }}
         data={orderedPhases}
-        keyExtractor={(phase) => phase.id}
+        keyExtractor={getPhaseKey}
         scrollEnabled
         nestedScrollEnabled
         activationDistance={4}
@@ -374,7 +382,9 @@ export function ProjectTasksTab({
             totalCount={tasks.length}
             progressPct={progressPct}
             canEdit={canEdit}
-            onAddPhase={() => { setShowAddPhase(true); }}
+            onAddPhase={() => {
+              setShowAddPhase(true);
+            }}
           />
         }
         ListFooterComponent={
@@ -386,7 +396,9 @@ export function ProjectTasksTab({
             blockedTaskIds={blockedTaskIds}
             showAddPhase={showAddPhase}
             onShowAddPhase={setShowAddPhase}
-            onStartAddTask={(phaseId) => { setCreatingIn({ phaseId }); }}
+            onStartAddTask={(phaseId) => {
+              setCreatingIn({ phaseId });
+            }}
             onStepTask={stepTask}
             onMoveTask={setMovingTask}
           />
@@ -404,11 +416,23 @@ export function ProjectTasksTab({
             isActive={isActive}
             drag={drag}
             isQuickAdding={quickCreateTask.isPending}
-            onStartAdd={() => { setCreatingIn({ phaseId: item.id }); }}
-            onQuickAddTask={(title) => { quickCreateTask.mutate({ title, phaseId: item.id }); }}
-            onToggleTask={(task, completed) => { toggleTaskStatus.mutate({ taskId: task.id, completed }); }}
-            onStepPhase={(direction) => { stepPhase(item.id, direction); }}
-            onDeletePhase={() => { confirmDeletePhase(item, (id) => { removePhase.mutate(id); }); }}
+            onStartAdd={() => {
+              setCreatingIn({ phaseId: item.id });
+            }}
+            onQuickAddTask={(title) => {
+              quickCreateTask.mutate({ title, phaseId: item.id });
+            }}
+            onToggleTask={(task, completed) => {
+              toggleTaskStatus.mutate({ taskId: task.id, completed });
+            }}
+            onStepPhase={(direction) => {
+              stepPhase(item.id, direction);
+            }}
+            onDeletePhase={() => {
+              confirmDeletePhase(item, (id) => {
+                removePhase.mutate(id);
+              });
+            }}
             onStepTask={stepTask}
             onMoveTask={setMovingTask}
           />
@@ -420,9 +444,13 @@ export function ProjectTasksTab({
         orderedPhases={orderedPhases}
         creatingIn={creatingIn}
         movingTask={movingTask}
-        onCloseCreate={() => { setCreatingIn(null); }}
+        onCloseCreate={() => {
+          setCreatingIn(null);
+        }}
         onSelectMovePhase={moveTaskToPhase}
-        onCloseMove={() => { setMovingTask(null); }}
+        onCloseMove={() => {
+          setMovingTask(null);
+        }}
       />
     </View>
   );

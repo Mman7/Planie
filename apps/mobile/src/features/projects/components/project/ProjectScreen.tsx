@@ -16,7 +16,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/Button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
+import { Card, CardContent } from "@/components/ui/Card";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -53,6 +53,7 @@ import {
 import { ProjectKanbanTab } from "../tabs/kanban/ProjectKanbanTab";
 import { CreateTaskSheet } from "../tabs/tasks/CreateTaskSheet";
 import { ProjectOverviewTab } from "../tabs/overview/ProjectOverviewTab";
+import { TransformationReviewDialog } from "../TransformationReviewDialog";
 import { ProjectSettingsTab } from "../tabs/settings/ProjectSettingsTab";
 import { ProjectTasksTab } from "../tabs/tasks/ProjectTasksTab";
 import { ProjectTimelineTab } from "../tabs/timeline/ProjectTimelineTab";
@@ -404,7 +405,13 @@ function TransformWithAiCard({ projectId, onClose }: { projectId: string; onClos
   });
 
   const confirm = useMutation({
-    mutationFn: (proposalId: string) => confirmProjectTransformation(projectId, proposalId),
+    mutationFn: ({
+      proposalId,
+      acknowledgeDeletions,
+    }: {
+      proposalId: string;
+      acknowledgeDeletions: boolean;
+    }) => confirmProjectTransformation(projectId, proposalId, acknowledgeDeletions),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["projects"] });
       onClose();
@@ -422,37 +429,18 @@ function TransformWithAiCard({ projectId, onClose }: { projectId: string; onClos
   });
 
   if (proposal) {
-    const { added, updated, removed } = proposal.changes;
     return (
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">Review AI Changes</CardTitle>
-        </CardHeader>
-        <CardContent className="gap-3">
-          <Text variant="muted">
-            {`+${String(added.length)} added · ${String(updated.length)} updated · ${String(removed.length)} removed`}
-          </Text>
-          <View className="flex-row items-center gap-2.5">
-            <Button
-              className="flex-1"
-              title={confirm.isPending ? "Applying…" : "Apply"}
-              disabled={confirm.isPending || reject.isPending}
-              onPress={() => {
-                confirm.mutate(proposal.proposalId);
-              }}
-            />
-            <Button
-              className="flex-1"
-              title="Discard"
-              variant="secondary"
-              disabled={confirm.isPending || reject.isPending}
-              onPress={() => {
-                reject.mutate(proposal.proposalId);
-              }}
-            />
-          </View>
-        </CardContent>
-      </Card>
+      <TransformationReviewDialog
+        proposal={proposal}
+        visible
+        busy={confirm.isPending || reject.isPending}
+        onApply={(acknowledgeDeletions) => {
+          confirm.mutate({ proposalId: proposal.proposalId, acknowledgeDeletions });
+        }}
+        onDiscard={() => {
+          reject.mutate(proposal.proposalId);
+        }}
+      />
     );
   }
 

@@ -46,7 +46,11 @@ export async function generateProjectTransformation(c: Context<AppEnv>) {
 export async function confirmProjectTransformation(c: Context<AppEnv>) {
   const ownerId = await requireUserId(c);
   const input = confirmRequestSchema.parse(await readJson(c));
-  return c.json(successResponse(await service(c).confirm(ownerId, projectId(c), input.proposalId)));
+  return c.json(
+    successResponse(
+      await service(c).confirm(ownerId, projectId(c), input.proposalId, input.acknowledgeDeletions),
+    ),
+  );
 }
 
 export async function rejectProjectTransformation(c: Context<AppEnv>) {

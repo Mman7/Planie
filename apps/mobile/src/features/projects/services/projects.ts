@@ -24,6 +24,11 @@ const pageSchema = z.object({
 
 const transformationSchema = z.object({
   proposalId: z.string(),
+  summary: z.string().optional().default(""),
+  originalProject: z.object({
+    phases: z.array(z.object({ id: z.string(), name: z.string() })),
+    tasks: z.array(z.object({ id: z.string(), title: z.string() })),
+  }),
   proposedProject: z.object({
     project: z.object({
       name: z.string(),
@@ -51,8 +56,8 @@ const transformationSchema = z.object({
           phaseId: z.string().nullable().optional(),
           phaseRef: z.string().nullable().optional(),
           title: z.string(),
-          startDate: z.string(),
-          dueDate: z.string(),
+          startDate: z.string().nullable(),
+          dueDate: z.string().nullable(),
         }),
       ),
     }),
@@ -71,6 +76,16 @@ const transformationSchema = z.object({
     ),
     removed: z.array(z.string()),
   }),
+  fieldChanges: z.array(
+    z.object({
+      type: z.string(),
+      entityId: z.string().nullable(),
+      entityName: z.string(),
+      field: z.string(),
+      before: z.unknown().optional(),
+      after: z.unknown().optional(),
+    }),
+  ),
   expiresAt: z.string(),
 });
 
@@ -134,7 +149,11 @@ export async function generateProjectTransformation(projectId: string, instructi
   );
 }
 
-export async function confirmProjectTransformation(projectId: string, proposalId: string) {
+export async function confirmProjectTransformation(
+  projectId: string,
+  proposalId: string,
+  acknowledgeDeletions = false,
+) {
   return authedRequest(
     `/api/projects/${encodeURIComponent(projectId)}/ai/transform/confirm`,
     z.unknown(),

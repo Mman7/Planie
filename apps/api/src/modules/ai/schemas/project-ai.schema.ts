@@ -31,7 +31,40 @@ const phaseSchema = z.object({
   isOnHold: z.boolean().optional(),
 });
 
+export const operationTypeSchema = z.enum([
+  "ADD",
+  "UPDATE",
+  "REMOVE",
+  "SPLIT",
+  "MERGE",
+  "MOVE",
+  "REORDER",
+  "RESCHEDULE",
+  "DUPLICATE",
+]);
+export const entityTypeSchema = z.enum(["PROJECT", "PHASE", "TASK", "MILESTONE", "DEPENDENCY"]);
+
+export const operationIntentSchema = z.object({
+  operation: operationTypeSchema,
+  target: z.object({
+    entityType: entityTypeSchema,
+    ids: z.array(z.string()),
+  }),
+  scope: z.enum(["TARGET_ONLY", "RELATED_ENTITIES", "PROJECT_WIDE"]),
+  requestedChanges: z.array(z.string()),
+  destructive: z.boolean(),
+  explicitlyAuthorizedDeletions: z.array(z.string()),
+});
+
+export const transformationIntentSchema = z.object({
+  operations: z.array(operationIntentSchema),
+  requiresClarification: z.boolean(),
+  clarificationReason: z.string().nullable().optional(),
+});
+
 export const transformedProjectSchema = z.object({
+  summary: z.string().trim().min(1).max(1000),
+  intent: transformationIntentSchema.optional(),
   project: z.object({
     name: z.string().trim().min(1).max(200),
     description: z.string().max(10000).nullable(),
@@ -87,8 +120,14 @@ function toGeminiSchemaNode(value: unknown): unknown {
 export const transformedProjectGeminiSchema = toGeminiSchemaNode(
   z.toJSONSchema(transformedProjectSchema, { target: "openapi-3.0" }),
 ) as Record<string, unknown>;
-export const transformRequestSchema = z
-  .object({ instruction: z.string().trim().min(1).max(5000) })
+export const transformRequestSchema = z.object({ instruction: z.string() });
+export const confirmRequestSchema = z
+  .object({
+    proposalId: z.string().trim().min(1),
+    acknowledgeDeletions: z.boolean().default(false),
+  })
   .strict();
-export const confirmRequestSchema = z.object({ proposalId: z.uuid() }).strict();
+export type TransformationIntent = z.infer<typeof transformationIntentSchema>;
+export type OperationIntent = z.infer<typeof operationIntentSchema>;
+export type OperationType = z.infer<typeof operationTypeSchema>;
 export type TransformedProject = z.infer<typeof transformedProjectSchema>["project"];

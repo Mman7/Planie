@@ -38,7 +38,7 @@ export function createProjectAiRepository(database: Database) {
       projectId: string;
       originalSnapshot: string;
       projectRevision?: number;
-      proposal: TransformedProject;
+      proposal: unknown;
       expiresAt: number;
     }) {
       await database.delete(projectAiProposals).where(lt(projectAiProposals.expiresAt, Date.now()));

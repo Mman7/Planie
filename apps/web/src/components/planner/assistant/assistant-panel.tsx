@@ -123,8 +123,10 @@ function ProposalReview({
   proposal: ProjectTransformationResponse;
   busy: boolean;
   onReject: () => void;
-  onApply: () => void;
+  onApply: (acknowledgeDeletions: boolean) => void;
 }) {
+  const [destructiveAcknowledged, setDestructiveAcknowledged] = useState(false);
+  const destructive = proposal.changes.removed.length > 0;
   return (
     <div className="space-y-2 rounded-lg border border-[#e4dff5] bg-white p-3 text-xs">
       <p className="font-medium">Review the proposal</p>
@@ -156,6 +158,19 @@ function ProposalReview({
           </div>
         ))}
       </div>
+      {destructive && (
+        <label className="flex items-start gap-2 rounded-md border border-red-200 bg-red-50 p-2 text-red-800">
+          <input
+            type="checkbox"
+            className="mt-0.5"
+            checked={destructiveAcknowledged}
+            onChange={(event) => setDestructiveAcknowledged(event.target.checked)}
+          />
+          I understand {proposal.changes.removed.length} removed{" "}
+          {proposal.changes.removed.length === 1 ? "entity" : "entities"} will be permanently
+          deleted.
+        </label>
+      )}
       <details className="rounded-md border border-[#eceaf3] bg-[#fbfbfd]">
         <summary className="cursor-pointer px-2 py-1.5 text-[10px] font-semibold uppercase tracking-wide text-[#77788a]">
           AI response debugger
@@ -168,7 +183,11 @@ function ProposalReview({
         <Button size="sm" variant="outline" onClick={onReject} disabled={busy}>
           Reject
         </Button>
-        <Button size="sm" onClick={onApply} disabled={busy}>
+        <Button
+          size="sm"
+          onClick={() => onApply(destructiveAcknowledged)}
+          disabled={busy || (destructive && !destructiveAcknowledged)}
+        >
           Apply
         </Button>
       </div>
@@ -233,11 +252,15 @@ export function AssistantPanel({ project, onClose }: { project: Project; onClose
     }
   };
 
-  const apply = async () => {
+  const apply = async (acknowledgeDeletions = false) => {
     if (!pending) return;
     setBusy(true);
     try {
-      const response = await confirmProjectTransformation(project.id, pending.proposalId);
+      const response = await confirmProjectTransformation(
+        project.id,
+        pending.proposalId,
+        acknowledgeDeletions,
+      );
       setLastActionResponse({ action: "confirm", response });
       await refreshProjects();
       setPending(null);
@@ -289,12 +312,10 @@ export function AssistantPanel({ project, onClose }: { project: Project; onClose
             proposal={pending}
             busy={busy}
             onReject={() => void reject()}
-            onApply={() => void apply()}
+            onApply={(acknowledgeDeletions) => void apply(acknowledgeDeletions)}
           />
         )}
-        {lastActionResponse && (
-          <ActionResponseDebugger {...lastActionResponse} />
-        )}
+        {lastActionResponse && <ActionResponseDebugger {...lastActionResponse} />}
         {QUICK_ACTIONS.map((action) => (
           <Button
             key={action.label}

@@ -1,5 +1,10 @@
 # Planie Project Audit & Improvement TODO
 
+> Historical audit snapshot dated 2026-12-01. Items marked `[x]` were
+> completed during that audit. The issue tables and verification results below
+> record the audit baseline and are not a statement of current open defects.
+> The only follow-ups left open at the time were AUDIT-014 and AUDIT-015.
+
 ## Audit Information
 
 - Audit date: 2026-12-01
@@ -9,7 +14,13 @@
 
 ## 1. Executive Summary
 
-The main planner and support features are present. Initial priorities are request handling and AI usage controls, dependency integrity at write time, AI transformation state transitions, and recovery from failed requests. Planner hydration now uses one authorized plan request per project in place of three related-record requests. AI initial plans require review before applying, even when no milestones are proposed.
+The audit closed its initial priorities: request handling and AI usage controls,
+dependency integrity at write time, AI transformation state transitions, and
+recovery from failed requests. Planner hydration uses one authorized plan
+request per project, and AI initial plans require review before applying, even
+when no milestones are proposed. See the checked items and final verification
+for the audit's evidence; these statements describe the audit result, not a
+fresh verification of the repository.
 
 The first production build found a missing Suspense boundary on the invitation route. The initial dependency scan reported a critical Windows toolchain advisory and a moderate development-tool advisory. No confirmed application-level P0 item was identified in the audited paths.
 
@@ -90,6 +101,17 @@ The first production build found a missing Suspense boundary on the invitation r
 - [ ] AUDIT-015 — P2, release data verification. Check an authorized production-like copy for invalid dependency edges and historic missing or stale task completion timestamps. Acceptance requires a documented compatibility report and, if necessary, a repair policy using available evidence. Areas include migration `0015` and the planning repositories.
 
 - [x] AUDIT-016 — P1, AI confirmation. The initial AI create flow used to confirm all plans without milestones automatically. Always show review and only persist generated changes after **Apply plan**. Verify the no-milestone path in Playwright. Area: project creation and initial plan review.
+
+- [x] BEHAVIOR-001 — P1, semantic operation intent. Normalize natural-language instructions into typed canonical operations, entity targets, scope, and requested changes. Support multiple operations and ambiguity detection. Preserve the original instruction for auditability.
+- [x] BEHAVIOR-002 — P1, operation policy persistence. Derive backend policies from the original project, classified intent, and authenticated user. Persist validated operation plans and policy/prompt versions with proposals. Legacy proposals must not receive broader permissions.
+- [x] BEHAVIOR-003 — P1, field-level integrity. Independently compare original and proposed snapshots. Reject missing existing records, unauthorized field changes, invalid scope, unauthorized deletion, and duplicate or replaced identities.
+- [x] BEHAVIOR-004 — P1, confirmation-time enforcement. Remove generic `allowDeletions: true` confirmation behavior. Reapply the stored operation policy and revalidate every proposal immediately before transactional persistence.
+- [ ] BEHAVIOR-005 — P1, operation semantics. Implement policy-aware ADD, UPDATE, REMOVE, SPLIT_PHASE, SPLIT_TASK, MERGE_PHASE, MERGE_TASK, MOVE, REORDER, RESCHEDULE, and DUPLICATE behavior with explicit destructive approval.
+- [ ] BEHAVIOR-006 — P1, relationship preservation. Preserve labels, comments, dependencies, phase associations, milestones, and supported project relationships unless explicitly authorized to change them.
+- [ ] BEHAVIOR-007 — P1, change preview. Replace low-level field lists with shared Web/Mobile category summaries for additions, updates, moves, reorder, removals, dependencies, milestones, and schedules.
+- [ ] BEHAVIOR-008 — P1, comments and labels context. Add the minimum labels/comments context needed for accurate transformations without exposing secrets or internal ownership metadata.
+- [x] BEHAVIOR-009 — P2, policy/prompt versioning. Persist global, operation, policy, and prompt versions. Reject or regenerate incompatible pending proposals safely.
+- [ ] BEHAVIOR-010 — P1, regression/security testing. Cover semantic intent synonyms, multi-operation plans, split/merge preservation, missing records, unauthorized fields/deletion, stale/replayed proposals, ownership, transactions, and completed-task acknowledgment.
 
 ## 11. Deferred Decisions
 

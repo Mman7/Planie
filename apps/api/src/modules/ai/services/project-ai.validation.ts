@@ -3,6 +3,7 @@ import { DependencyCycleError, topologicalSortTaskIds } from "@repo/scheduling-e
 import { ConflictError } from "../../../lib/errors";
 import type { TransformedProject } from "../schemas/project-ai.schema";
 import type { AIProjectContext } from "./project-context.service";
+import type { OperationPolicy } from "./project-ai.behavior";
 
 type PhaseProposal = TransformedProject["phases"][number];
 type TaskProposal = TransformedProject["tasks"][number];
@@ -113,8 +114,12 @@ function assertAcyclicDependencies(edges: Map<string, string[]>): void {
 export function validateTransformedProject(
   original: AIProjectContext,
   proposed: TransformedProject,
-  options: { allowDeletions?: boolean } = {},
+  options: { allowDeletions?: boolean; policy?: OperationPolicy } = {},
 ): void {
+  if (options.policy) {
+    validateMissingTasks(original.tasks, proposed.tasks, options.policy);
+    validateMissingPhases(original.phases, proposed.phases, options.policy);
+  }
   assert(
     proposed.name === original.project.name,
     "PROJECT_NAME_IMMUTABLE",
@@ -165,4 +170,99 @@ export function validateTransformedProject(
     edges.set(key, task.dependencies);
   }
   assertAcyclicDependencies(edges);
+
+  if (options.policy) validatePolicyPreservation(original, proposed, options.policy);
+}
+
+function validatePolicyPreservation(
+  original: AIProjectContext,
+  proposed: TransformedProject,
+  policy: OperationPolicy,
+): void {
+  validateMissingTasks(original.tasks, proposed.tasks, policy);
+  validateMissingPhases(original.phases, proposed.phases, policy);
+  validateExistingTaskFields(original.tasks, proposed.tasks, policy);
+}
+
+function validateMissingTasks(
+  originalTasks: AIProjectContext["tasks"],
+  proposedTasks: TransformedProject["tasks"],
+  policy: OperationPolicy,
+): void {
+  const proposedIds = new Set(proposedTasks.flatMap((task) => (task.id ? [task.id] : [])));
+  for (const task of originalTasks) {
+    if (proposedIds.has(task.id)) continue;
+    assert(
+      policy.permissions.delete.includes(task.id),
+      "UNAUTHORIZED_ENTITY_DELETION",
+      `Existing Task ${task.id} was removed without authorization`,
+    );
+  }
+}
+
+function validateMissingPhases(
+  originalPhases: AIProjectContext["phases"],
+  proposedPhases: TransformedProject["phases"],
+  policy: OperationPolicy,
+): void {
+  const proposedIds = new Set(proposedPhases.flatMap((phase) => (phase.id ? [phase.id] : [])));
+  for (const phase of originalPhases) {
+    if (proposedIds.has(phase.id)) continue;
+    assert(
+      policy.permissions.delete.includes(phase.id),
+      "UNAUTHORIZED_ENTITY_DELETION",
+      `Existing Phase ${phase.id} was removed without authorization`,
+    );
+  }
+}
+
+function validateExistingTaskFields(
+  originalTasks: AIProjectContext["tasks"],
+  proposedTasks: TransformedProject["tasks"],
+  policy: OperationPolicy,
+): void {
+  const oldTasks = new Map(originalTasks.map((task) => [task.id, task]));
+  for (const task of proposedTasks) {
+    if (!task.id) continue;
+    const old = oldTasks.get(task.id);
+    if (old) validateTaskFieldChanges(task, old, policy);
+  }
+}
+
+function validateTaskFieldChanges(
+  task: TransformedProject["tasks"][number],
+  old: AIProjectContext["tasks"][number],
+  policy: OperationPolicy,
+): void {
+  const values: Record<string, unknown> = {
+    title: task.title,
+    description: task.description,
+    status: task.status,
+    priority: task.priority,
+    estimatedMinutes: task.estimatedMinutes,
+    phaseId: task.phaseId,
+    startDate: task.startDate,
+    dueDate: task.dueDate,
+  };
+  const originalValues: Record<string, unknown> = {
+    title: old.title,
+    description: old.description,
+    status: old.status,
+    priority: old.priority,
+    estimatedMinutes: old.estimatedMinutes,
+    phaseId: old.phaseId,
+    startDate: old.startDate,
+    dueDate: old.dueDate,
+  };
+  for (const [field, value] of Object.entries(values)) {
+    if (JSON.stringify(value) === JSON.stringify(originalValues[field])) continue;
+    const permission = `task.${field}`;
+    const relationshipAllowed =
+      permission === "task.phaseId" && policy.permissions.relationships.includes("task.phaseId");
+    assert(
+      policy.permissions.update.includes(permission) || relationshipAllowed,
+      "UNAUTHORIZED_FIELD_CHANGE",
+      `Existing Task ${task.id ?? "unknown"} changed protected field ${field}`,
+    );
+  }
 }

@@ -5,42 +5,49 @@ import type { CreatePhasePayload, CreateTaskPayload, UpdateTaskPayload } from ".
 export const NO_PHASE_VALUE = "__none__";
 export const UNASSIGNED_USER = "__unassigned__";
 
-export const createTaskFormSchema = z
-  .object({
-    projectId: z.string().min(1, "Project is required."),
-    title: z.string().trim().min(1, "Title is required.").max(300),
-    description: z.string(),
-    phaseId: z.string(),
-    priority: z.enum(Priority),
-    status: z.enum(TaskStatus),
-    assigneeId: z.string(),
-    startDate: z.string(),
-    dueDate: z.string(),
-    estimatedMinutes: z.string().superRefine((value, ctx) => {
-      if (!value.trim()) return;
-      const parsed = Number(value);
-      if (!Number.isInteger(parsed) || parsed < 0 || parsed > 100000) {
-        ctx.addIssue({
-          code: "custom",
-          message: "Estimated minutes must be a whole number from 0 to 100000.",
-        });
-      }
-    }),
-  })
-  .superRefine((values, ctx) => {
-    const result = validateDateRange(values.startDate || null, values.dueDate || null);
-    if (!result.valid) {
+const taskFormFieldsSchema = z.object({
+  projectId: z.string().min(1, "Project is required."),
+  title: z.string().trim().min(1, "Title is required.").max(300),
+  description: z.string(),
+  phaseId: z.string(),
+  priority: z.enum(Priority),
+  status: z.enum(TaskStatus),
+  assigneeId: z.string(),
+  startDate: z.string(),
+  dueDate: z.string(),
+  estimatedMinutes: z.string().superRefine((value, ctx) => {
+    if (!value.trim()) return;
+    const parsed = Number(value);
+    if (!Number.isInteger(parsed) || parsed < 0 || parsed > 100000) {
       ctx.addIssue({
         code: "custom",
-        path: ["dueDate"],
-        message: result.error ?? "Invalid date range.",
+        message: "Estimated minutes must be a whole number from 0 to 100000.",
       });
     }
+  }),
   });
+
+function refineTaskDateRange(
+  values: Pick<CreateTaskFormValues, "startDate" | "dueDate">,
+  ctx: z.RefinementCtx,
+) {
+  const result = validateDateRange(values.startDate || null, values.dueDate || null);
+  if (!result.valid) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["dueDate"],
+      message: result.error ?? "Invalid date range.",
+    });
+  }
+}
+
+export const createTaskFormSchema = taskFormFieldsSchema.superRefine(refineTaskDateRange);
 
 export type CreateTaskFormValues = z.infer<typeof createTaskFormSchema>;
 
-export const updateTaskFormSchema = createTaskFormSchema.omit({ projectId: true });
+export const updateTaskFormSchema = taskFormFieldsSchema
+  .omit({ projectId: true })
+  .superRefine(refineTaskDateRange);
 export type UpdateTaskFormValues = z.infer<typeof updateTaskFormSchema>;
 
 export const phaseFormSchema = z

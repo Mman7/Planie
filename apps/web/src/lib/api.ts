@@ -96,7 +96,11 @@ export type ApiDependency = {
 
 export interface ProjectTransformationResponse {
   proposalId: string;
-  originalProject: unknown;
+  summary: string;
+  originalProject: {
+    phases: { id: string; name: string }[];
+    tasks: { id: string; title: string }[];
+  };
   proposedProject: {
     project: {
       name: string;
@@ -149,10 +153,14 @@ export function generateProjectTransformation(projectId: string, instruction: st
   });
 }
 
-export function confirmProjectTransformation(projectId: string, proposalId: string) {
+export function confirmProjectTransformation(
+  projectId: string,
+  proposalId: string,
+  acknowledgeDeletions = false,
+) {
   return request<unknown>(`/api/projects/${projectId}/ai/transform/confirm`, {
     method: "POST",
-    body: JSON.stringify({ proposalId }),
+    body: JSON.stringify({ proposalId, acknowledgeDeletions }),
   });
 }
 

@@ -14,6 +14,7 @@ export const errorMiddleware: ErrorHandler<{
   }
 
   if (error instanceof ZodError) {
+    console.error("Request validation failed", error.issues);
     return c.json(errorResponse("VALIDATION_ERROR", "The request data is invalid"), 400);
   }
 

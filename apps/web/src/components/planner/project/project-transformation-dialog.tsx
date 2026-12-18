@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { LoaderCircle } from "lucide-react";
+import { ChevronDown, LoaderCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -43,11 +43,13 @@ export function ProjectTransformationDialog({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [rawResponseOpen, setRawResponseOpen] = useState(false);
+  const [destructiveAcknowledged, setDestructiveAcknowledged] = useState(false);
 
   const generate = async () => {
     setLoading(true);
     setError("");
     try {
+      setDestructiveAcknowledged(false);
       setProposal(await generateProjectTransformation(projectId, instruction));
     } catch (cause: unknown) {
       setError(cause instanceof Error ? cause.message : "Unable to generate a proposal");
@@ -73,7 +75,7 @@ export function ProjectTransformationDialog({
     setLoading(true);
     setError("");
     try {
-      await confirmProjectTransformation(projectId, proposal.proposalId);
+      await confirmProjectTransformation(projectId, proposal.proposalId, destructiveAcknowledged);
       await onComplete();
       setProposal(null);
       setInstruction("");
@@ -88,15 +90,21 @@ export function ProjectTransformationDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[calc(100dvh-1rem)] grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden sm:max-w-xl">
+      <DialogContent className="max-h-[calc(100dvh-1rem)] grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden sm:max-w-130">
         <DialogHeader>
-          <DialogTitle>Transform this project</DialogTitle>
-          <DialogDescription>
-            Describe the changes. You will review the proposal before anything is saved.
-          </DialogDescription>
+          <DialogTitle>{proposal ? "Review AI changes" : "Transform this project"}</DialogTitle>
+          {!proposal && (
+            <DialogDescription>
+              Describe the changes. You will review the proposal before anything is saved.
+            </DialogDescription>
+          )}
         </DialogHeader>
         {proposal ? (
-          <ProposalPreview proposal={proposal} />
+          <ProposalPreview
+            proposal={proposal}
+            destructiveAcknowledged={destructiveAcknowledged}
+            onDestructiveAcknowledgedChange={setDestructiveAcknowledged}
+          />
         ) : (
           <div className="space-y-3">
             <div className="space-y-1.5">
@@ -121,7 +129,7 @@ export function ProjectTransformationDialog({
                 </SelectContent>
               </Select>
               <p className="text-xs text-muted-foreground">
-                Choosing a prompt fills the instruction below, which you can edit.
+                Choosing a prompt fills the instruction. You can generate from it without editing.
               </p>
             </div>
             <Textarea
@@ -149,6 +157,8 @@ export function ProjectTransformationDialog({
           onGenerate={generate}
           onReject={reject}
           onConfirm={confirm}
+          destructive={Boolean(proposal?.changes.removed.length)}
+          destructiveAcknowledged={destructiveAcknowledged}
           onViewRawResponse={() => {
             setRawResponseOpen(true);
           }}
@@ -200,6 +210,8 @@ function TransformationActions({
   onReject,
   onConfirm,
   onViewRawResponse,
+  destructive,
+  destructiveAcknowledged,
 }: {
   hasProposal: boolean;
   canGenerate: boolean;
@@ -208,32 +220,34 @@ function TransformationActions({
   onReject: () => Promise<void>;
   onConfirm: () => Promise<void>;
   onViewRawResponse: () => void;
+  destructive: boolean;
+  destructiveAcknowledged: boolean;
 }) {
   return (
     <DialogFooter>
       {hasProposal ? (
-        <>
-          <Button variant="ghost" onClick={onViewRawResponse}>
-            View raw response
-          </Button>
+        <div className="grid w-full grid-cols-2 gap-3">
           <Button
+            className="w-full"
             variant="outline"
             disabled={loading}
             onClick={() => {
               void onReject();
             }}
           >
-            Reject
+            Discard
           </Button>
           <Button
-            disabled={loading}
+            className="w-full"
+            variant={destructive ? "destructive" : "default"}
+            disabled={loading || (destructive && !destructiveAcknowledged)}
             onClick={() => {
               void onConfirm();
             }}
           >
-            {loading && <LoaderCircle className="animate-spin" />} Confirm changes
+            {loading && <LoaderCircle className="animate-spin" />} Apply changes
           </Button>
-        </>
+        </div>
       ) : (
         <Button
           disabled={loading || !canGenerate}
@@ -272,105 +286,285 @@ function RawResponseDialog({
   );
 }
 
-export function ProposalPreview({ proposal }: { proposal: ProjectTransformationResponse }) {
-  const phases = proposal.proposedProject.project.phases;
-  const added = proposal.changes.added.map((item, index) => ({
-    id: `${item.type}-${String(index)}`,
-    label: `${item.type.charAt(0).toUpperCase() + item.type.slice(1)}: ${item.name ?? item.title ?? "Untitled"}`,
-  }));
-  const updated = proposal.changes.updated.map((item) => ({
-    id: item.id,
-    label: `${item.title}: ${item.fields.map((field) => formatChangedField(item.id, field, proposal, phases)).join(", ")}`,
-  }));
+export function ProposalPreview({
+  proposal,
+  destructiveAcknowledged = false,
+  onDestructiveAcknowledgedChange,
+}: {
+  proposal: ProjectTransformationResponse;
+  destructiveAcknowledged?: boolean;
+  onDestructiveAcknowledgedChange?: (acknowledged: boolean) => void;
+}) {
+  const addedGroups = buildWebAddedGroups(proposal);
+  const movedGroups = buildWebMovedGroups(proposal);
+  const removedGroups = buildWebRemovedGroups(proposal);
+  const updatedItems = buildWebUpdatedItems(proposal);
+
+  const addedCount = proposal.changes.added.length;
+  const updatedCount = proposal.changes.updated.length;
+  const removedCount = proposal.changes.removed.length;
+
   return (
-    <div className="min-h-0 space-y-4 overflow-y-auto text-sm">
-      <p className="text-muted-foreground">
-        This proposal expires {new Date(proposal.expiresAt).toLocaleTimeString()}.
-      </p>
-      <ChangeList title="Added" items={added} empty="No additions" />
-      <ChangeList title="Updated" items={updated} empty="No updates" />
-      <ChangeList
-        title="Field changes"
-        items={proposal.fieldChanges.map((change, index) => ({
-          id: `${change.type}-${change.entityId ?? String(index)}-${change.field}`,
-          label: `${change.entityName}: ${formatFieldName(change.field)} (${formatFieldValue(change.field, change.before, phases)} -> ${formatFieldValue(change.field, change.after, phases)})`,
-        }))}
-        empty="No field changes"
-      />
-      {proposal.changes.removed.length > 0 && (
-        <p className="text-red-600">Removed items: {proposal.changes.removed.join(", ")}</p>
+    <div className="min-h-0 space-y-3 overflow-y-auto px-1 py-1 text-sm">
+      <section className="rounded-lg border border-[#dfe2eb] bg-[#f7f8fb] p-3">
+        <p className="text-[11px] font-bold uppercase text-[#6867d8]">What changed</p>
+        <p className="mt-1 leading-5 text-foreground">
+          {proposal.summary || "Review the proposed project changes before applying them."}
+        </p>
+      </section>
+
+      <div className="grid grid-cols-3 gap-2">
+        <PreviewStat label="Added" count={addedCount} tone="text-emerald-700" />
+        <PreviewStat label="Updated" count={updatedCount} tone="text-[#6867d8]" />
+        <PreviewStat label="Removed" count={removedCount} tone="text-destructive" />
+      </div>
+
+      {addedGroups.map((group) => (
+        <PreviewGroup
+          key={`added-${group.title}`}
+          heading="Added to"
+          title={group.title}
+          countLabel={`${group.items.length} new ${group.items.length === 1 ? "task" : "tasks"}`}
+          items={group.items.map((item) => ({ id: item.id, title: item.title, badge: "New" }))}
+          tone="emerald"
+        />
+      ))}
+
+      {movedGroups.map((group) => (
+        <PreviewGroup
+          key={`moved-${group.title}`}
+          heading="Moved into"
+          title={group.title}
+          countLabel={`${group.items.length} ${group.items.length === 1 ? "task" : "tasks"}`}
+          items={group.items.map((item) => ({
+            id: item.id,
+            title: item.title,
+            detail: item.detail,
+          }))}
+          tone="violet"
+        />
+      ))}
+
+      {updatedItems.length > 0 && (
+        <PreviewGroup
+          heading="Updated"
+          title="Task details"
+          countLabel={`${updatedItems.length} ${updatedItems.length === 1 ? "task" : "tasks"}`}
+          items={updatedItems.map((item) => ({
+            id: item.id,
+            title: item.title,
+            detail: item.detail,
+          }))}
+          tone="violet"
+        />
       )}
-      <p className="text-muted-foreground">
+
+      {removedGroups.map((group) => (
+        <PreviewGroup
+          key={`removed-${group.title}`}
+          heading="Removed from"
+          title={group.title}
+          countLabel={`${group.items.length} ${group.items.length === 1 ? "task" : "tasks"}`}
+          items={group.items.map((item) => ({
+            id: item.id,
+            title: item.title,
+            badge: "Removed",
+          }))}
+          tone="red"
+        />
+      ))}
+
+      {removedCount > 0 && (
+        <label className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm">
+          <input
+            type="checkbox"
+            className="mt-0.5"
+            checked={destructiveAcknowledged}
+            onChange={(event) => onDestructiveAcknowledgedChange?.(event.target.checked)}
+          />
+          I understand these removed phases or tasks will be permanently deleted.
+        </label>
+      )}
+
+      <p className="pb-1 text-xs text-muted-foreground">
         {proposal.proposedProject.project.phases.length} phases ·{" "}
-        {proposal.proposedProject.project.tasks.length} tasks in the proposed project.
+        {proposal.proposedProject.project.tasks.length} tasks in the proposed project
       </p>
     </div>
   );
 }
 
-function formatChangedField(
-  taskId: string,
-  field: string,
-  proposal: ProjectTransformationResponse,
-  phases: ProjectTransformationResponse["proposedProject"]["project"]["phases"],
-): string {
-  if (field !== "phaseId") return field;
-  const task = proposal.proposedProject.project.tasks.find((item) => item.id === taskId);
-  const phase = phases.find(
-    (item) => item.id === task?.phaseId || (item.ref !== null && item.ref === task?.phaseRef),
-  );
-  return phase ? `phase: ${phase.name}` : "phase: Unassigned";
-}
-
-function formatFieldName(field: string): string {
-  return field === "phaseId" ? "phase" : field;
-}
-
-function formatFieldValue(
-  field: string,
-  value: unknown,
-  phases: ProjectTransformationResponse["proposedProject"]["project"]["phases"],
-): string {
-  if (field !== "phaseId") return formatValue(value);
-  if (value === null || value === undefined) return "Unassigned";
-  const phase = phases.find((item) => item.id === value);
-  return phase ? phase.name : "Unknown phase";
-}
-
-function formatValue(value: unknown): string {
-  if (value === null || value === undefined) return "null";
-  if (typeof value === "string") return value;
-  if (typeof value === "number" || typeof value === "boolean") return String(value);
-  if (Array.isArray(value)) return `${String(value.length)} items`;
-  if (typeof value === "object") {
-    const record = value as Record<string, unknown>;
-    const label = record.name ?? record.title;
-    return typeof label === "string" ? label : "Object";
-  }
-  return "Unknown value";
-}
-
-function ChangeList({
-  title,
-  items,
-  empty,
-}: {
+type WebPreviewItem = {
+  id: string;
   title: string;
-  items: { id: string; label: string }[];
-  empty: string;
-}) {
+  detail?: string;
+  badge?: string;
+};
+
+type WebPreviewGroup = {
+  title: string;
+  items: WebPreviewItem[];
+};
+
+function PreviewStat({ label, count, tone }: { label: string; count: number; tone: string }) {
   return (
-    <section>
-      <h3 className="mb-2 font-medium">{title}</h3>
-      {items.length > 0 ? (
-        <ul className="list-inside list-disc space-y-1">
-          {items.map((item) => (
-            <li key={item.id}>{item.label}</li>
-          ))}
-        </ul>
-      ) : (
-        <p className="text-muted-foreground">{empty}</p>
-      )}
-    </section>
+    <div className="min-h-20.5 rounded-lg border border-[#dfe2eb] bg-white p-3">
+      <p className={`text-[22px] font-bold ${tone}`}>{String(count)}</p>
+      <p className="mt-1 text-xs text-muted-foreground">{label}</p>
+    </div>
   );
+}
+
+function PreviewGroup({
+  heading,
+  title,
+  countLabel,
+  items,
+  tone,
+}: {
+  heading: string;
+  title: string;
+  countLabel: string;
+  items: WebPreviewItem[];
+  tone: "emerald" | "violet" | "red";
+}) {
+  const toneClasses = {
+    emerald: "text-emerald-700",
+    violet: "text-[#6867d8]",
+    red: "text-destructive",
+  };
+  const dotClasses = {
+    emerald: "bg-emerald-600",
+    violet: "bg-[#6867d8]",
+    red: "bg-destructive",
+  };
+  return (
+    <details open className="overflow-hidden rounded-lg border border-[#dfe2eb] bg-white">
+      <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 [&::-webkit-details-marker]:hidden">
+        <div className="min-w-0">
+          <p className={`text-[11px] font-bold uppercase ${toneClasses[tone]}`}>{heading}</p>
+          <p className={`mt-0.5 truncate text-[15px] font-bold ${toneClasses[tone]}`}>{title}</p>
+        </div>
+        <div className="flex shrink-0 items-center gap-2">
+          <span className={`text-xs font-bold ${toneClasses[tone]}`}>{countLabel}</span>
+          <ChevronDown className="size-4 text-muted-foreground transition-transform in-[[open]]:rotate-180" />
+        </div>
+      </summary>
+      <div className="divide-y divide-[#e6e8ef] border-t border-[#e6e8ef]">
+        {items.map((item) => (
+          <div key={item.id} className="flex items-center gap-3 px-4 py-3">
+            <span className={`h-2 w-2 shrink-0 rounded-full ${dotClasses[tone]}`} />
+            <div className="min-w-0 flex-1">
+              <p className="truncate font-semibold text-foreground">{item.title}</p>
+              {item.detail && <p className="mt-0.5 text-xs text-muted-foreground">{item.detail}</p>}
+            </div>
+            {item.badge && (
+              <span className={`shrink-0 text-xs font-bold ${toneClasses[tone]}`}>
+                {item.badge}
+              </span>
+            )}
+          </div>
+        ))}
+      </div>
+    </details>
+  );
+}
+
+function buildWebAddedGroups(proposal: ProjectTransformationResponse): WebPreviewGroup[] {
+  const groups = new Map<string, WebPreviewGroup>();
+  proposal.changes.added.forEach((change, index) => {
+    const title = change.title ?? change.name ?? "Untitled";
+    const destination =
+      change.type === "phase"
+        ? title
+        : formatWebPhase(
+            proposal.proposedProject.project.tasks.find((task) => task.title === title)?.phaseId ??
+              proposal.proposedProject.project.tasks.find((task) => task.title === title)?.phaseRef,
+            proposal,
+          );
+    const group = groups.get(destination) ?? { title: destination, items: [] };
+    group.items.push({ id: `added-${String(index)}-${title}`, title });
+    groups.set(destination, group);
+  });
+  return [...groups.values()].filter((group) => group.items.length > 0);
+}
+
+function buildWebMovedGroups(proposal: ProjectTransformationResponse): WebPreviewGroup[] {
+  const groups = new Map<string, WebPreviewGroup>();
+  for (const change of proposal.fieldChanges) {
+    if (change.field !== "phaseId") continue;
+    const destination = formatWebPhase(change.after, proposal);
+    let from = formatWebPhase(change.before, proposal);
+    if (from === "Unassigned") {
+      const originalTask = proposal.originalProject.tasks.find(
+        (item) => item.id === change.entityId || item.title === change.entityName,
+      );
+      if (originalTask) {
+        const taskPhaseId =
+          "phaseId" in originalTask ? (originalTask as { phaseId?: string | null }).phaseId : null;
+        if (taskPhaseId) {
+          from =
+            proposal.originalProject.phases.find((phase) => phase.id === taskPhaseId)?.name ?? from;
+        }
+      }
+    }
+    const id = change.entityId ?? `${change.entityName}-${destination}`;
+    const group = groups.get(destination) ?? { title: destination, items: [] };
+    if (!group.items.some((item) => item.id === id)) {
+      group.items.push({ id, title: change.entityName, detail: `from ${from}` });
+    }
+    groups.set(destination, group);
+  }
+  return [...groups.values()].filter((group) => group.items.length > 0);
+}
+
+function buildWebRemovedGroups(proposal: ProjectTransformationResponse): WebPreviewGroup[] {
+  const groups = new Map<string, WebPreviewGroup>();
+  for (const id of proposal.changes.removed) {
+    const task = proposal.originalProject.tasks.find((item) => item.id === id);
+    const phase = proposal.originalProject.phases.find((item) => item.id === id);
+    const title = task?.title ?? phase?.name ?? "Removed item";
+    const source = task ? "Current project" : (phase?.name ?? "Removed");
+    const group = groups.get(source) ?? { title: source, items: [] };
+    group.items.push({ id, title, badge: "Removed" });
+    groups.set(source, group);
+  }
+  return [...groups.values()].filter((group) => group.items.length > 0);
+}
+
+function buildWebUpdatedItems(proposal: ProjectTransformationResponse): WebPreviewItem[] {
+  return proposal.changes.updated
+    .filter((change) => !change.fields.every((field) => field === "phaseId"))
+    .map((change) => ({
+      id: `${change.type}-${change.id}`,
+      title: change.title,
+      detail: change.fields.filter((field) => field !== "phaseId").join(", "),
+    }))
+    .filter((item) => item.detail);
+}
+
+function formatWebPhase(value: unknown, proposal: ProjectTransformationResponse): string {
+  if (value === null || value === undefined) return "Unassigned";
+  if (typeof value === "string") {
+    const proposedPhase = proposal.proposedProject.project.phases.find(
+      (item) => item.id === value || item.ref === value,
+    );
+    if (proposedPhase) return proposedPhase.name;
+
+    const originalPhase = proposal.originalProject.phases.find((item) => item.id === value);
+    if (originalPhase) return originalPhase.name;
+
+    const originalTask = proposal.originalProject.tasks.find((item) => item.id === value);
+    if (originalTask) {
+      const taskPhase = proposal.originalProject.phases.find(
+        (item) => item.id === (originalTask as { phaseId?: string | null }).phaseId,
+      );
+      if (taskPhase) return taskPhase.name;
+    }
+  }
+  if (typeof value === "object" && value && "name" in value) {
+    const name = (value as { name?: unknown }).name;
+    if (typeof name === "string") return name;
+  }
+  return "Unassigned";
 }
