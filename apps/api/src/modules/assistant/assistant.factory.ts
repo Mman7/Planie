@@ -13,6 +13,7 @@ export function assistantFromEnv(env: Bindings, userId?: string) {
     createStructuredGeminiProvider({
       apiKey: env.GEMINI_API_KEY,
       model: env.GEMINI_MODEL,
+      debug: env.AI_DEBUG_ENABLED === "true",
       onAttempt: userId ? observeInference(userId, "assistant") : undefined,
     }),
     loadProjectSnapshot.bind(undefined, database),

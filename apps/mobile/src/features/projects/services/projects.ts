@@ -1,4 +1,4 @@
-import { ProjectStatus } from "@repo/shared";
+import { Priority, ProjectStatus, TaskStatus } from "@repo/shared";
 import { z } from "zod";
 import { ProjectRole } from "@/constants/enums";
 import { authedRequest, authedVoidRequest } from "@/lib/api/authed";
@@ -24,6 +24,10 @@ const pageSchema = z.object({
 
 const transformationSchema = z.object({
   proposalId: z.string(),
+  recommendedPromptId: z
+    .enum(["organize-phases", "fill-gaps", "break-down-tasks", "improve-sequence"])
+    .nullable()
+    .optional(),
   summary: z.string().optional().default(""),
   originalProject: z.object({
     phases: z.array(z.object({ id: z.string(), name: z.string() })),
@@ -46,8 +50,11 @@ const transformationSchema = z.object({
           id: z.string().nullable(),
           ref: z.string().nullable().optional(),
           name: z.string(),
+          description: z.string().nullable(),
           startDate: z.string().nullable(),
           dueDate: z.string().nullable(),
+          position: z.number().int().optional(),
+          isOnHold: z.boolean().optional(),
         }),
       ),
       tasks: z.array(
@@ -56,8 +63,13 @@ const transformationSchema = z.object({
           phaseId: z.string().nullable().optional(),
           phaseRef: z.string().nullable().optional(),
           title: z.string(),
+          description: z.string().nullable(),
+          status: z.enum(TaskStatus),
+          priority: z.enum(Priority),
+          estimatedMinutes: z.number().int().nullable(),
           startDate: z.string().nullable(),
           dueDate: z.string().nullable(),
+          dependencies: z.array(z.string()),
         }),
       ),
     }),
@@ -86,6 +98,47 @@ const transformationSchema = z.object({
       after: z.unknown().optional(),
     }),
   ),
+  orderingChanges: z
+    .array(
+      z.object({
+        entityType: z.enum(["phase", "task"]),
+        entityId: z.string(),
+        entityTitle: z.string(),
+        fromPosition: z.number(),
+        toPosition: z.number(),
+        phaseName: z.string().optional(),
+      }),
+    )
+    .optional()
+    .default([]),
+  dependencyChanges: z
+    .array(
+      z.object({
+        action: z.enum(["ADDED", "REMOVED"]),
+        taskTitle: z.string(),
+        dependsOnTitle: z.string(),
+      }),
+    )
+    .optional()
+    .default([]),
+  taskReplacements: z
+    .array(
+      z.object({
+        operation: z.literal("SPLIT_REPLACE"),
+        destructive: z.literal(true),
+        originalTaskId: z.string(),
+        originalTaskTitle: z.string(),
+        replacementTasks: z.array(z.object({ ref: z.string(), title: z.string() })),
+        dependencyMapping: z.object({
+          incoming: z.array(z.string()),
+          outgoing: z.array(z.string()),
+          firstReplacementRef: z.string(),
+          finalReplacementRef: z.string(),
+        }),
+      }),
+    )
+    .optional()
+    .default([]),
   expiresAt: z.string(),
 });
 
@@ -159,7 +212,7 @@ export async function confirmProjectTransformation(
     z.unknown(),
     {
       method: "POST",
-      body: { proposalId },
+      body: { proposalId, acknowledgeDeletions },
     },
   );
 }

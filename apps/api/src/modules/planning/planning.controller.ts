@@ -43,7 +43,7 @@ export async function createPhase(c: Context<AppEnv>) {
       await service(c).createPhase(
         await requireUserId(c),
         id(c, "projectId"),
-        getValidatedJson<CreatePhaseInput>(c),
+        getValidatedJson(c) as CreatePhaseInput,
       ),
       "Phase created",
     ),
@@ -66,7 +66,7 @@ export async function updatePhase(c: Context<AppEnv>) {
         await requireUserId(c),
         id(c, "projectId"),
         id(c, "phaseId"),
-        getValidatedJson<UpdatePhaseInput>(c),
+        getValidatedJson(c) as UpdatePhaseInput,
       ),
       "Phase updated",
     ),
@@ -74,7 +74,7 @@ export async function updatePhase(c: Context<AppEnv>) {
 }
 // Controller function to reorder phases for a given project
 export async function reorderPhases(c: Context<AppEnv>) {
-  const input = getValidatedJson<ReorderPhasesInput>(c);
+  const input = getValidatedJson(c) as ReorderPhasesInput;
   return c.json(
     successResponse(
       await service(c).reorderPhases(await requireUserId(c), id(c, "projectId"), input.phaseIds),
@@ -95,7 +95,7 @@ export async function listTasks(c: Context<AppEnv>) {
 }
 // Controller function to reorder tasks (and move them between phases) in one request
 export async function reorderTasks(c: Context<AppEnv>) {
-  const input = getValidatedJson<ReorderTasksInput>(c);
+  const input = getValidatedJson(c) as ReorderTasksInput;
   return c.json(
     successResponse(
       await service(c).reorderTasks(await requireUserId(c), id(c, "projectId"), input),
@@ -110,7 +110,7 @@ export async function createTask(c: Context<AppEnv>) {
       await service(c).createTask(
         await requireUserId(c),
         id(c, "projectId"),
-        getValidatedJson<CreateTaskInput>(c),
+        getValidatedJson(c) as CreateTaskInput,
       ),
       "Task created",
     ),
@@ -133,7 +133,7 @@ export async function updateTask(c: Context<AppEnv>) {
         await requireUserId(c),
         id(c, "projectId"),
         id(c, "taskId"),
-        getValidatedJson<UpdateTaskInput>(c),
+        getValidatedJson(c) as UpdateTaskInput,
       ),
       "Task updated",
     ),
@@ -158,7 +158,7 @@ export async function addDependency(c: Context<AppEnv>) {
         await requireUserId(c),
         id(c, "projectId"),
         id(c, "taskId"),
-        getValidatedJson<DependencyInput>(c).dependsOnTaskId,
+        (getValidatedJson(c) as DependencyInput).dependsOnTaskId,
       ),
       "Dependency added",
     ),
@@ -167,7 +167,7 @@ export async function addDependency(c: Context<AppEnv>) {
 }
 // Controller function to remove a dependency between tasks for a given project
 export async function removeDependency(c: Context<AppEnv>) {
-  const input = getValidatedJson<DependencyInput>(c);
+  const input = getValidatedJson(c) as DependencyInput;
   await service(c).removeDependency(
     await requireUserId(c),
     id(c, "projectId"),

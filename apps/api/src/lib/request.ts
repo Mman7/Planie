@@ -19,6 +19,6 @@ export function validatedJson<T>(schema: z.ZodType<T>): MiddlewareHandler<AppEnv
   };
 }
 
-export function getValidatedJson<T>(c: Context<AppEnv>): T {
-  return c.get("validatedJson") as T;
+export function getValidatedJson(c: Context<AppEnv>): unknown {
+  return c.get("validatedJson");
 }

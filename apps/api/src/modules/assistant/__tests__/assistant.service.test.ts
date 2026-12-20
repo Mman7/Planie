@@ -157,9 +157,34 @@ async function transformationFixture(asEditor = false) {
     provider([
       {
         summary: "Add a review phase",
+        ...(asEditor
+          ? {
+              intent: {
+                operations: [
+                  {
+                    operation: "ADD_PHASE",
+                    target: { entityType: "PHASE", ids: [] },
+                    scope: "PROJECT_WIDE",
+                    requestedChanges: ["Add a review phase"],
+                    destructive: false,
+                    explicitlyAuthorizedDeletions: [],
+                  },
+                  {
+                    operation: "ADD",
+                    target: { entityType: "MILESTONE", ids: [] },
+                    scope: "PROJECT_WIDE",
+                    requestedChanges: ["Add a release sign-off milestone"],
+                    destructive: false,
+                    explicitlyAuthorizedDeletions: [],
+                  },
+                ],
+                requiresClarification: false,
+              },
+            }
+          : {}),
         project: {
           name: "Release planning",
-          description: "Proposed description",
+          description: null,
           phases: [
             {
               id: null,
@@ -181,7 +206,7 @@ async function transformationFixture(asEditor = false) {
   const { proposalId } = await service.generate(
     asEditor ? OTHER : OWNER,
     projectId,
-    "Add a review phase",
+    { instruction: "Add a review phase" },
   );
   return { database, projectId, service, proposalId };
 }

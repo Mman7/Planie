@@ -2,7 +2,7 @@
 
 This guide covers the AI features currently implemented in AI Project Planner, how to configure their Gemini provider, and how to call the API during development.
 
-For the shared data preparation, provider boundary, and output validation flow, see the [AI data pipeline](ai-data-pipeline.md).
+Start with the [AI system overview](ai-system-overview.md) for the complete frontend-to-backend map. For shared data preparation, provider boundaries, and output validation, see the [AI data pipeline](ai-data-pipeline.md). For implementation architecture, see [AI Agent Data Flow](ai-agent-data-flow.md) and [AI Behavior and Prompt Architecture](ai-agent-behavior-and-prompts.md).
 
 ## Available Features
 
@@ -41,15 +41,27 @@ flowchart TD
 
 ### Request and response data
 
-1. The browser sends the project ID in the route, the user's instruction in the JSON body, and the Better Auth session cookie. The API derives the owner ID from the session; clients cannot choose an owner ID.
+1. Web sends the project ID in the route, the user's instruction, and (for a recommended quick prompt) its stable `recommendedPromptId`: `organize-phases`, `fill-gaps`, `break-down-tasks`, or `improve-sequence`. Mobile currently has no recommended prompt picker. The Better Auth session cookie authenticates the request. The API derives the owner ID from the session; clients cannot choose an owner ID.
 2. The API loads a project the caller owns or can edit. The context includes project details, phase IDs and dates, task IDs and dates, ordering, estimates, phase membership, and dependencies.
-3. The server combines that context with the instruction and rules for preserving IDs, keeping the project name unchanged, maintaining valid references, and returning a complete structured project. It calls Gemini from the Worker using the server-side `GEMINI_API_KEY` and a JSON response schema.
-4. The server parses and validates the response. Existing phases and tasks keep their IDs. New phases and tasks use temporary references. Validation rejects invalid dates, unknown or removed dependency targets, duplicate or circular dependencies, and attempts to reset completed tasks.
-5. The API stores the proposal JSON together with its owner ID, project ID, original project snapshot, and expiry time. It returns the proposal ID, original and proposed project, change lists, and expiry timestamp. The UI renders the changes for review.
-6. On confirmation, the API loads the stored proposal and current project again. It checks that the proposal belongs to this user and project, has not expired, and that the current project still matches the saved snapshot. It validates the saved proposal again, generates permanent IDs for new entities, and applies project, phase, task, and dependency changes in a database batch. The proposal is removed as part of applying it. If the project changed meanwhile, confirmation fails as stale and the user needs a new proposal.
+3. The server combines context with the instruction and prompt-specific rules for preserving IDs, maintaining valid references, and returning a complete structured project. Recommended prompt IDs are checked against backend operation allowlists; they do not grant permission to mutate data. Gemini uses the server-side `GEMINI_API_KEY` and a JSON response schema.
+4. The server parses and validates the response against the original snapshot and operation policy. Existing phases and tasks keep their IDs. New entities use temporary references. `SPLIT_REPLACE` explicitly maps original tasks to replacement refs and migrates dependencies. Validation rejects invalid dates, unknown or removed dependency targets, duplicate or circular dependencies, unauthorized deletions, and attempts to reset completed tasks.
+5. The API stores proposal JSON with owner and project IDs, original snapshot, operation policy, policy/prompt versions, and expiry. It returns the proposal ID, original and proposed project, summary, change lists, replacement mappings, and dependency/order changes. Web and Mobile parse this contract and render a review; neither applies the proposed project from client state.
+6. On confirmation, the API loads the stored proposal and current project again. It checks owner, project, expiry, and snapshot/revision. It revalidates the stored policy and proposal, requires `acknowledgeDeletions` for destructive changes, resolves temporary refs to permanent IDs, and applies changes in a database batch. If the project changed meanwhile, confirmation fails as stale and the user needs a new proposal.
 7. On rejection, the API deletes the stored proposal without changing the project.
 
-Proposal rows become unusable after 15 minutes. Expired rows are also cleaned up when another proposal is saved. The project assistant follows these same API calls; its quick actions are ordinary predefined instructions, not separate AI capabilities.
+Proposal rows become unusable after 15 minutes. Expired rows are also cleaned up when another proposal is saved. The Project Transformation recommended prompts are request metadata with backend-enforced operation scope. Assistant quick actions remain predefined instructions in the separate Assistant conversation flow.
+
+### Initial plan generation and client application
+
+The initial plan flow uses the same Project Transformation endpoint and proposal contract as later edits; there is no separate plan-generation or client-side persistence endpoint.
+
+1. Web and Mobile first create a project record, so the API has an authorized project scope and snapshot.
+2. The client builds an instruction from the project description and optional initial-plan details, then calls `POST /api/projects/:projectId/ai/transform`.
+3. The API returns a proposal ID, original snapshot, proposed project, summary, change groups, and operation details. The Web client uses its TypeScript response model; Mobile validates the response with its Zod schema. Each client opens its initial-plan review UI.
+4. **Apply plan** sends `POST /api/projects/:projectId/ai/transform/confirm` with the proposal ID and destructive acknowledgment state. The server revalidates the stored proposal and commits it; the client then refreshes project data and navigates to the project.
+5. **Reject plan** sends the reject endpoint. The generated proposal is discarded; the already-created project remains available as a blank project.
+
+For a project that already exists, the transformation dialog follows the same response and confirm/reject flow. It additionally sends the selected recommended prompt ID when the user chose a quick prompt.
 
 ### Data sent to Gemini
 
@@ -72,7 +84,7 @@ The authenticated playground endpoint generates plain text from a prompt, with o
 
 3. Set `GEMINI_API_KEY` in `apps/api/.dev.vars`. Keep this file local; it is ignored by Git.
 4. Optionally set `GEMINI_MODEL`. The default is `gemini-3.5-flash-lite`; structured project transformations can fall back to `gemini-3.1-flash-lite` when needed.
-5. To include transformation debug details in API responses during local development, set `AI_DEBUG_ENABLED=true`.
+5. `AI_DEBUG_ENABLED=true` is set in `apps/api/wrangler.jsonc`. It prints the complete Gemini request body (prompt, schema, and generation settings) for project transformation, full Assistant, and playground requests. Treat these logs as sensitive because they include user-provided prompts and project context.
 
 For production, configure `GEMINI_API_KEY` as a Cloudflare Worker secret:
 
@@ -80,7 +92,7 @@ For production, configure `GEMINI_API_KEY` as a Cloudflare Worker secret:
 npx wrangler secret put GEMINI_API_KEY
 ```
 
-Set `GEMINI_MODEL` and, if required, `AI_DEBUG_ENABLED` as Worker variables in the Cloudflare dashboard or Worker configuration. API keys are read by the server and are not returned to clients.
+Set `GEMINI_MODEL` as a Worker variable in the Cloudflare dashboard or Worker configuration. API keys are read by the server and are not returned to clients.
 
 ## Run Locally
 
@@ -104,7 +116,7 @@ All project transformation endpoints require an authenticated Better Auth sessio
 | `POST` | `/api/projects/:projectId/ai/transform/confirm` | Apply a proposal                        |
 | `POST` | `/api/projects/:projectId/ai/transform/reject`  | Discard a proposal                      |
 
-Generate a proposal by sending a JSON body with an `instruction` between 1 and 5,000 characters:
+Generate a proposal with an `instruction` string and optional `recommendedPromptId`. The route limits the complete request body to 32,000 bytes. Before provider inference, the API also rejects a constructed project prompt over 64 KiB and caps the structured response at 16,384 output tokens.
 
 ```http
 POST http://localhost:8787/api/projects/PROJECT_ID/ai/transform
@@ -112,11 +124,12 @@ Content-Type: application/json
 Cookie: <signed-in session cookie>
 
 {
-  "instruction": "Add a testing phase with separate unit and integration test tasks."
+  "instruction": "Break down the broad authentication task into smaller actionable tasks.",
+  "recommendedPromptId": "break-down-tasks"
 }
 ```
 
-The successful response uses the standard API envelope. It includes a `proposalId`, the original and proposed project, a change summary, field-level changes, and an `expiresAt` timestamp. Review the proposal before confirming:
+`recommendedPromptId` is optional and is set by the four Project Transformation quick prompts. The successful response uses the standard API envelope and includes `proposalId`, the original and proposed project, a change summary, field changes, ordering and dependency changes, `taskReplacements`, and `expiresAt`. Web and Mobile render that proposal for review. Review the proposal before confirming:
 
 ```http
 POST http://localhost:8787/api/projects/PROJECT_ID/ai/transform/confirm
@@ -124,9 +137,12 @@ Content-Type: application/json
 Cookie: <signed-in session cookie>
 
 {
-  "proposalId": "PROPOSAL_UUID"
+  "proposalId": "PROPOSAL_UUID",
+  "acknowledgeDeletions": true
 }
 ```
+
+Set `acknowledgeDeletions` to `true` only after the user acknowledges a proposal that removes or replaces existing entities. Proposals without destructive changes can use the default `false` value.
 
 To reject instead, use `/ai/transform/reject` with the same body. Rejected proposals are discarded without applying changes. A proposal that has expired or whose original project snapshot is stale cannot be confirmed; generate a new proposal in that case.
 
@@ -176,3 +192,5 @@ pnpm test:api
 ```
 
 Relevant implementation lives in `apps/api/src/modules/ai/` and the project UI is in `apps/web/src/components/planner/`. The project transformation routes are registered with the project routes; the playground route is `/api/ai/playground`.
+
+For architecture and behavior details, see [AI Agent Data Flow](ai-agent-data-flow.md), [AI Behavior and Prompt Architecture](ai-agent-behavior-and-prompts.md), and [AI Data Pipeline](ai-data-pipeline.md).

@@ -2,7 +2,9 @@
 
 This document describes how Planie prepares application data for AI features. It covers the shared path from an authenticated request to bounded model context, structured output validation, and a reviewable project proposal.
 
-The pipeline is used by project transformation and Planie Assistant. The AI Playground is different: it accepts caller-provided prompt settings and does not load or write project data.
+For the complete frontend entry points and feature-by-feature request paths, start with the [AI system overview](ai-system-overview.md).
+
+The pipeline is used by project transformation and Planie Assistant. It is described from a data perspective in [AI Agent Data Flow](ai-agent-data-flow.md) and from a behavior/prompt perspective in [AI Behavior and Prompt Architecture](ai-agent-behavior-and-prompts.md). The AI Playground is different: it accepts caller-provided prompt settings and does not load or write project data.
 
 ## Pipeline overview
 
@@ -20,7 +22,7 @@ flowchart TD
     DECISION --> APPLY[Revalidate and apply confirmed changes]
 ```
 
-The generation step does not modify project data. Mutations happen only after the user reviews a proposal and explicitly confirms it.
+The generation step does not modify the project snapshot. For a new AI plan, the client creates an empty project first; transformation generation then stores only a proposal. Mutations to that project happen only after the user reviews the proposal and explicitly confirms it.
 
 ## 1. Establish the request scope
 
@@ -87,13 +89,17 @@ On confirmation, the server checks authorization, expiry, current project revisi
 
 Rejecting a proposal removes it without changing the project.
 
+Web and Mobile both parse the proposal response and render a review view. The response includes original project context, the complete proposed project, summary, change groups, field diffs, ordering and dependency changes, and task replacement mappings. On Apply, a client sends only the project ID, proposal ID, and deletion acknowledgment to the confirmation endpoint; it does not send back or persist the proposed project object. The server reloads the saved proposal, revalidates it, commits the changes, and then the client refreshes its project query/state.
+
+For initial AI plan creation, both clients create a blank project first, call the same transformation endpoint with a generated instruction, and show the same proposal contract in an initial-plan review. Confirm commits the plan. Reject discards the proposal and leaves the blank project available.
+
 ## Feature differences
 
-| Feature | Input context | Output | Writes project data? |
-| --- | --- | --- | --- |
-| Project transformation | Full accepted project snapshot plus instruction | Structured replacement proposal | Only after confirmation |
-| Planie Assistant | Compact project overview, deterministic metrics, ranked tasks, bounded tools, and recent history | Text response or structured action proposal | Only after confirmation |
-| AI Playground | Caller-provided prompt and optional generation settings | Generated text | No |
+| Feature                | Input context                                                                                    | Output                                      | Writes project data?    |
+| ---------------------- | ------------------------------------------------------------------------------------------------ | ------------------------------------------- | ----------------------- |
+| Project transformation | Full accepted project snapshot plus instruction                                                  | Structured replacement proposal             | Only after confirmation |
+| Planie Assistant       | Compact project overview, deterministic metrics, ranked tasks, bounded tools, and recent history | Text response or structured action proposal | Only after confirmation |
+| AI Playground          | Caller-provided prompt and optional generation settings                                          | Generated text                              | No                      |
 
 ## Source code
 
@@ -106,3 +112,7 @@ The main implementation areas are:
 - `packages/scheduling-engine/` for dependency and working-time calculations
 
 Feature-specific API details remain in [AI Features and Development Guide](ai-development.md) and [Planie Assistant](assistant.md).
+
+# AI Data Pipeline
+
+For the full feature-by-feature frontend and backend request map, start with the [AI system overview](ai-system-overview.md).

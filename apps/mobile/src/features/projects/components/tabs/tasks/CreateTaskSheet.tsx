@@ -10,7 +10,13 @@ import { Button } from "@/components/ui/Button";
 import { TextField } from "@/components/ui/TextField";
 import { taskStatusColors, theme } from "@/constants/theme";
 import { cn } from "@/lib/utils";
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
 import { createTask, type ApiPhase } from "../../../services/planning";
 import { listMembers, type ProjectMember } from "../../../services/task-extras";
 
@@ -22,8 +28,12 @@ const taskSchema = z.object({
   priority: z.enum(Priority),
   status: z.enum(TaskStatus),
   assigneeId: z.string().nullable(),
-  startDate: z.string().refine((value) => !value || isValidDateOnly(value), "Use a valid YYYY-MM-DD date."),
-  dueDate: z.string().refine((value) => !value || isValidDateOnly(value), "Use a valid YYYY-MM-DD date."),
+  startDate: z
+    .string()
+    .refine((value) => !value || isValidDateOnly(value), "Use a valid YYYY-MM-DD date."),
+  dueDate: z
+    .string()
+    .refine((value) => !value || isValidDateOnly(value), "Use a valid YYYY-MM-DD date."),
 });
 type DraftTask = z.infer<typeof taskSchema>;
 
@@ -102,9 +112,22 @@ function SchedulingFields({
       {open ? (
         <>
           {(["startDate", "dueDate"] as const).map((name) => (
-            <Controller key={name} control={control} name={name} render={({ field, fieldState }) => (
-              <TextField label={name === "startDate" ? "Start date" : "Due date"} placeholder="YYYY-MM-DD" autoCapitalize="none" value={field.value} onChangeText={field.onChange} onBlur={field.onBlur} issue={fieldState.error?.message} />
-            )} />
+            <Controller
+              key={name}
+              control={control}
+              name={name}
+              render={({ field, fieldState }) => (
+                <TextField
+                  label={name === "startDate" ? "Start date" : "Due date"}
+                  placeholder="YYYY-MM-DD"
+                  autoCapitalize="none"
+                  value={field.value}
+                  onChangeText={field.onChange}
+                  onBlur={field.onBlur}
+                  issue={fieldState.error?.message}
+                />
+              )}
+            />
           ))}
         </>
       ) : null}
@@ -139,46 +162,93 @@ function CreateTaskFields({
   ];
   return (
     <>
-      <Controller control={control} name="title" render={({ field, fieldState }) => <TextField label="Title *" placeholder="e.g. Prepare launch checklist" value={field.value} onChangeText={field.onChange} onBlur={field.onBlur} issue={fieldState.error?.message} />} />
-      <Controller control={control} name="description" render={({ field }) => <TextField
-        label="Description"
-        placeholder="Optional details…"
-        multiline
-        textAlignVertical="top"
-        className="min-h-[80px]"
-        value={field.value}
-        onChangeText={field.onChange}
-      />} />
+      <Controller
+        control={control}
+        name="title"
+        render={({ field, fieldState }) => (
+          <TextField
+            label="Title *"
+            placeholder="e.g. Prepare launch checklist"
+            value={field.value}
+            onChangeText={field.onChange}
+            onBlur={field.onBlur}
+            issue={fieldState.error?.message}
+          />
+        )}
+      />
+      <Controller
+        control={control}
+        name="description"
+        render={({ field }) => (
+          <TextField
+            label="Description"
+            placeholder="Optional details…"
+            multiline
+            textAlignVertical="top"
+            className="min-h-[80px]"
+            value={field.value}
+            onChangeText={field.onChange}
+          />
+        )}
+      />
       <View className="gap-1">
         <Text className="text-[13px] font-semibold text-foreground">Project *</Text>
         <View className="min-h-[48px] justify-center rounded-[10px] border border-border bg-background px-4">
           <Text className="text-[15px] text-foreground">{projectName}</Text>
         </View>
       </View>
-      <Controller control={control} name="phaseId" render={({ field }) => <OptionChips
-        label="Phase (optional)"
-        options={phaseOptions}
-        selected={field.value}
-        onSelect={field.onChange}
-      />} />
-      <Controller control={control} name="priority" render={({ field }) => <OptionChips
-        label="Priority"
-        options={PRIORITY_OPTIONS}
-        selected={field.value}
-        onSelect={(value) => { if (value !== null) field.onChange(value); }}
-      />} />
-      <Controller control={control} name="status" render={({ field }) => <OptionChips
-        label="Status"
-        options={STATUS_OPTIONS}
-        selected={field.value}
-        onSelect={(value) => { if (value !== null) field.onChange(value); }}
-      />} />
-      <Controller control={control} name="assigneeId" render={({ field }) => <OptionChips
-        label="Assignee"
-        options={assigneeOptions}
-        selected={field.value}
-        onSelect={field.onChange}
-      />} />
+      <Controller
+        control={control}
+        name="phaseId"
+        render={({ field }) => (
+          <OptionChips
+            label="Phase (optional)"
+            options={phaseOptions}
+            selected={field.value}
+            onSelect={field.onChange}
+          />
+        )}
+      />
+      <Controller
+        control={control}
+        name="priority"
+        render={({ field }) => (
+          <OptionChips
+            label="Priority"
+            options={PRIORITY_OPTIONS}
+            selected={field.value}
+            onSelect={(value) => {
+              if (value !== null) field.onChange(value);
+            }}
+          />
+        )}
+      />
+      <Controller
+        control={control}
+        name="status"
+        render={({ field }) => (
+          <OptionChips
+            label="Status"
+            options={STATUS_OPTIONS}
+            selected={field.value}
+            onSelect={(value) => {
+              if (value !== null) field.onChange(value);
+            }}
+          />
+        )}
+      />
+      <Controller
+        control={control}
+        name="assigneeId"
+        render={({ field }) => (
+          <OptionChips
+            label="Assignee"
+            options={assigneeOptions}
+            selected={field.value}
+            onSelect={field.onChange}
+          />
+        )}
+      />
       <SchedulingFields control={control} />
     </>
   );
@@ -206,7 +276,16 @@ export function CreateTaskSheet({
   });
   const { control, handleSubmit, formState, reset } = useForm<DraftTask>({
     resolver: zodResolver(taskSchema),
-    defaultValues: { title: "", description: "", phaseId: defaultPhaseId, priority: Priority.Medium, status: defaultStatus, assigneeId: null, startDate: "", dueDate: "" },
+    defaultValues: {
+      title: "",
+      description: "",
+      phaseId: defaultPhaseId,
+      priority: Priority.Medium,
+      status: defaultStatus,
+      assigneeId: null,
+      startDate: "",
+      dueDate: "",
+    },
   });
   const create = useMutation({
     mutationFn: (input: CreateTaskInput) => createTask(projectId, input),
@@ -233,11 +312,20 @@ export function CreateTaskSheet({
   });
 
   return (
-    <Sheet open onOpenChange={(open) => { if (!open) { reset(); onClose(); } }}>
+    <Sheet
+      open
+      onOpenChange={(open) => {
+        if (!open) {
+          reset();
+          onClose();
+        }
+      }}
+    >
       <SheetContent className="max-h-[90%] gap-2 p-4">
-        <SheetHeader><SheetTitle>Create task</SheetTitle><SheetDescription>
-          Add a task with just a title and project.
-        </SheetDescription></SheetHeader>
+        <SheetHeader>
+          <SheetTitle>Create task</SheetTitle>
+          <SheetDescription>Add a task with just a title and project.</SheetDescription>
+        </SheetHeader>
 
         <ScrollView contentContainerClassName="gap-4 py-2" keyboardShouldPersistTaps="handled">
           <CreateTaskFields
@@ -256,7 +344,9 @@ export function CreateTaskSheet({
             <Button
               title={create.isPending ? "Creating…" : "Create task"}
               disabled={formState.isSubmitting || create.isPending}
-              onPress={submit}
+              onPress={() => {
+                void submit();
+              }}
             />
           </View>
         </View>

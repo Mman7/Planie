@@ -127,6 +127,9 @@ pnpm db:studio
 # Create a reusable local test account and sample projects
 pnpm db:seed
 
+# Remove only matching demo projects created by the seed script
+pnpm db:seed:cleanup
+
 # Generate the Postman collection
 pnpm postman:generate
 ```
@@ -139,6 +142,7 @@ Import this file into Postman, set the `baseUrl` variable if needed, and replace
 The local seed account is `demo@ai-project-planner.local` with password `DemoPlanner123!`.
 Run `API_URL=http://localhost:8787 pnpm db:seed` to target a different API URL. On PowerShell,
 use `$env:API_URL="http://localhost:8787"` before running the command.
+`pnpm db:seed:cleanup` uses the same API URL and seed-account environment variables. It deletes only projects whose names and descriptions match this repository's demo seed records for that account; it does not wipe the account or the whole database.
 
 ## Project Structure
 
@@ -154,6 +158,10 @@ docs                  Architecture, design, and technology docs
 ```
 
 ## Documentation
+
+- [AI system overview](docs/ai-system-overview.md) — end-to-end frontend, API, provider, proposal, and apply flow for each AI feature.
+- [AI agent data flow](docs/ai-agent-data-flow.md) — request, proposal, client review, confirmation, and persistence flow.
+- [AI behavior and prompts](docs/ai-agent-behavior-and-prompts.md) — operation rules, recommended prompts, target resolution, and validation.
 
 - [API reference](docs/api-reference.md) — routes, authentication, response format, and request examples.
 - [AI features and development](docs/ai-development.md) — AI project transformations and playground.

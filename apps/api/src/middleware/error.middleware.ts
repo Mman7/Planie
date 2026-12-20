@@ -14,7 +14,6 @@ export const errorMiddleware: ErrorHandler<{
   }
 
   if (error instanceof ZodError) {
-    console.error("Request validation failed", error.issues);
     return c.json(errorResponse("VALIDATION_ERROR", "The request data is invalid"), 400);
   }
 
@@ -22,6 +21,5 @@ export const errorMiddleware: ErrorHandler<{
     return c.json(errorResponse("REQUEST_REJECTED", "The request was rejected"), error.status);
   }
 
-  console.error("Unhandled API error", { requestId: c.get("requestId"), method: c.req.method });
   return c.json(errorResponse("INTERNAL_SERVER_ERROR", "An unexpected error occurred"), 500);
 };

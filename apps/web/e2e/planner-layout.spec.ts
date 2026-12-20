@@ -277,7 +277,6 @@ test("creates a 20-task AI plan and exercises merge, split, and other transforma
 
   await page.route("**/api/projects/created-1/ai/transform", (route) => {
     if (route.request().method() === "OPTIONS") return respond(route, null, 204);
-    const body = route.request().postDataJSON() as { instruction: string };
     return respond(route, {
       proposalId: "created-plan-proposal",
       summary: "Created a 20-task launch plan across four phases.",
@@ -325,9 +324,11 @@ test("creates a 20-task AI plan and exercises merge, split, and other transforma
   );
 
   await page.goto("/create");
-  await page.getByLabel("What are you planning to build? (optional)").fill(
-    "Create a complete launch plan with at least 20 actionable tasks across discovery, design, delivery, and launch.",
-  );
+  await page
+    .getByLabel("What are you planning to build? (optional)")
+    .fill(
+      "Create a complete launch plan with at least 20 actionable tasks across discovery, design, delivery, and launch.",
+    );
   await page.getByRole("textbox", { name: "Project name (optional)" }).fill("Launch plan");
   await page.getByRole("button", { name: "Create with AI" }).click();
 
@@ -387,15 +388,21 @@ test("creates a 20-task AI plan and exercises merge, split, and other transforma
         },
       },
       changes: {
-        added: body.instruction.startsWith("Add") || body.instruction.startsWith("Duplicate")
-          ? [{ type: "task", title: "New AI operation task" }]
-          : [],
-        updated: body.instruction.startsWith("Update") || body.instruction.startsWith("Move") || body.instruction.startsWith("Reorder") || body.instruction.startsWith("Reschedule")
-          ? [{ type: "task", id: "launch-task-1", title: "Launch task 1", fields: ["status"] }]
-          : [],
-        removed: body.instruction.startsWith("Remove") || body.instruction.startsWith("Merge")
-          ? ["launch-task-20"]
-          : [],
+        added:
+          body.instruction.startsWith("Add") || body.instruction.startsWith("Duplicate")
+            ? [{ type: "task", title: "New AI operation task" }]
+            : [],
+        updated:
+          body.instruction.startsWith("Update") ||
+          body.instruction.startsWith("Move") ||
+          body.instruction.startsWith("Reorder") ||
+          body.instruction.startsWith("Reschedule")
+            ? [{ type: "task", id: "launch-task-1", title: "Launch task 1", fields: ["status"] }]
+            : [],
+        removed:
+          body.instruction.startsWith("Remove") || body.instruction.startsWith("Merge")
+            ? ["launch-task-20"]
+            : [],
       },
       fieldChanges: [],
     });
@@ -411,7 +418,9 @@ test("creates a 20-task AI plan and exercises merge, split, and other transforma
     await page.getByRole("button", { name: "Project actions" }).click();
     await page.getByRole("menuitem", { name: "Transform with AI" }).click();
     const dialog = page.getByRole("dialog", { name: "Transform this project" });
-    await dialog.getByPlaceholder("Add a database design phase and testing tasks…").fill(instruction);
+    await dialog
+      .getByPlaceholder("Add a database design phase and testing tasks…")
+      .fill(instruction);
     await dialog.getByRole("button", { name: "Generate preview" }).click();
     await expect(dialog.getByText(`Previewed: ${instruction}`)).toBeVisible();
     await dialog.getByRole("button", { name: "Confirm changes" }).click();

@@ -328,42 +328,9 @@ export function ProjectTasksTab({
   const [showAddPhase, setShowAddPhase] = useState(false);
   const [creatingIn, setCreatingIn] = useState<{ phaseId: string | null } | null>(null);
   const [movingTask, setMovingTask] = useState<ApiTask | null>(null);
-
   const { removePhase, toggleTaskStatus, quickCreateTask } = usePlanTabMutations(projectId);
-  const blockedTaskIds = getBlockedTaskIds(tasks, dependencies);
-  const orderedPhases = getValidOrderedPhases(phases);
-  const unassigned = tasksInPhase(tasks, null);
-  const doneCount = tasks.filter((t) => t.status === TaskStatus.Completed).length;
-  const progressPct = tasks.length > 0 ? Math.round((doneCount / tasks.length) * 100) : 0;
-  // Persist only once the drag is released, and only when the order actually changed
-  const handlePhaseDragEnd = ({ data }: { data: ApiPhase[] }) => {
-    const next = data.map((phase) => phase.id);
-    if (next.join(",") === orderedPhases.map((phase) => phase.id).join(",")) return;
-    reorder.mutate({ type: "phases", phaseIds: next });
-  };
-
-  const stepPhase = (phaseId: string, direction: -1 | 1) => {
-    const idx = orderedPhases.findIndex((p) => p.id === phaseId);
-    const targetIdx = idx + direction;
-    if (idx < 0 || targetIdx < 0 || targetIdx >= orderedPhases.length) return;
-    const next = [...orderedPhases];
-    const [moved] = next.splice(idx, 1);
-    next.splice(targetIdx, 0, moved);
-    reorder.mutate({ type: "phases", phaseIds: next.map((p) => p.id) });
-  };
-
-  const stepTask = (task: ApiTask, direction: -1 | 1) => {
-    const groups = buildTaskStepGroups(tasks, task.id, direction);
-    if (groups.length > 0) reorder.mutate({ type: "tasks", groups });
-  };
-
-  const moveTaskToPhase = (phaseId: string | null) => {
-    if (!movingTask) return;
-    const groups = buildTaskMoveGroups(tasks, movingTask.id, phaseId);
-    setMovingTask(null);
-    if (groups.length > 0) reorder.mutate({ type: "tasks", groups });
-  };
-
+  const { blockedTaskIds, orderedPhases, unassigned, doneCount, progressPct } =
+    getTaskTabDerivedState(phases, tasks, dependencies);
   return (
     <View className="flex-1">
       <DraggableFlatList
@@ -374,9 +341,9 @@ export function ProjectTasksTab({
         scrollEnabled
         nestedScrollEnabled
         activationDistance={4}
-        onDragEnd={handlePhaseDragEnd}
+        onDragEnd={phaseDragEndHandler(orderedPhases, reorder)}
         ListHeaderComponent={
-          <PlanHeader
+          <ProjectPlanHeader
             phaseCount={orderedPhases.length}
             doneCount={doneCount}
             totalCount={tasks.length}
@@ -388,7 +355,7 @@ export function ProjectTasksTab({
           />
         }
         ListFooterComponent={
-          <PlanFooter
+          <ProjectPlanFooter
             projectId={projectId}
             canEdit={canEdit}
             hasPhases={orderedPhases.length > 0}
@@ -399,7 +366,9 @@ export function ProjectTasksTab({
             onStartAddTask={(phaseId) => {
               setCreatingIn({ phaseId });
             }}
-            onStepTask={stepTask}
+            onStepTask={(task, direction) => {
+              reorderTask(task, direction, tasks, reorder);
+            }}
             onMoveTask={setMovingTask}
           />
         }
@@ -426,14 +395,16 @@ export function ProjectTasksTab({
               toggleTaskStatus.mutate({ taskId: task.id, completed });
             }}
             onStepPhase={(direction) => {
-              stepPhase(item.id, direction);
+              reorderPhase(item.id, direction, orderedPhases, reorder);
             }}
             onDeletePhase={() => {
               confirmDeletePhase(item, (id) => {
                 removePhase.mutate(id);
               });
             }}
-            onStepTask={stepTask}
+            onStepTask={(task, direction) => {
+              reorderTask(task, direction, tasks, reorder);
+            }}
             onMoveTask={setMovingTask}
           />
         )}
@@ -447,11 +418,127 @@ export function ProjectTasksTab({
         onCloseCreate={() => {
           setCreatingIn(null);
         }}
-        onSelectMovePhase={moveTaskToPhase}
+        onSelectMovePhase={(phaseId) => {
+          moveTask({ movingTask, phaseId, tasks, clearMovingTask: setMovingTask, reorder });
+        }}
         onCloseMove={() => {
           setMovingTask(null);
         }}
       />
     </View>
   );
+}
+
+function ProjectPlanFooter({
+  projectId,
+  canEdit,
+  hasPhases,
+  unassigned,
+  blockedTaskIds,
+  showAddPhase,
+  onShowAddPhase,
+  onStartAddTask,
+  onStepTask,
+  onMoveTask,
+}: {
+  projectId: string;
+  canEdit: boolean;
+  hasPhases: boolean;
+  unassigned: ApiTask[];
+  blockedTaskIds: Set<string>;
+  showAddPhase: boolean;
+  onShowAddPhase: (show: boolean) => void;
+  onStartAddTask: (phaseId: string | null) => void;
+  onStepTask: (task: ApiTask, direction: -1 | 1) => void;
+  onMoveTask: (task: ApiTask) => void;
+}) {
+  return (
+    <PlanFooter
+      projectId={projectId}
+      canEdit={canEdit}
+      hasPhases={hasPhases}
+      unassigned={unassigned}
+      blockedTaskIds={blockedTaskIds}
+      showAddPhase={showAddPhase}
+      onShowAddPhase={onShowAddPhase}
+      onStartAddTask={onStartAddTask}
+      onStepTask={onStepTask}
+      onMoveTask={onMoveTask}
+    />
+  );
+}
+
+type ReorderMutation = ReturnType<typeof usePlanReorder>;
+
+function phaseDragEndHandler(current: ApiPhase[], reorder: ReorderMutation) {
+  return ({ data }: { data: ApiPhase[] }) => {
+    persistPhaseOrder(data, current, reorder);
+  };
+}
+
+function ProjectPlanHeader(props: {
+  phaseCount: number;
+  doneCount: number;
+  totalCount: number;
+  progressPct: number;
+  canEdit: boolean;
+  onAddPhase: () => void;
+}) {
+  return <PlanHeader {...props} />;
+}
+
+function getTaskTabDerivedState(
+  phases: ApiPhase[],
+  tasks: ApiTask[],
+  dependencies: ApiDependency[],
+) {
+  const doneCount = tasks.filter((task) => task.status === TaskStatus.Completed).length;
+  return {
+    blockedTaskIds: getBlockedTaskIds(tasks, dependencies),
+    orderedPhases: getValidOrderedPhases(phases),
+    unassigned: tasksInPhase(tasks, null),
+    doneCount,
+    progressPct: tasks.length > 0 ? Math.round((doneCount / tasks.length) * 100) : 0,
+  };
+}
+
+function persistPhaseOrder(data: ApiPhase[], current: ApiPhase[], reorder: ReorderMutation) {
+  const phaseIds = data.map((phase) => phase.id);
+  if (phaseIds.join(",") !== current.map((phase) => phase.id).join(",")) {
+    reorder.mutate({ type: "phases", phaseIds });
+  }
+}
+
+function reorderPhase(
+  phaseId: string,
+  direction: -1 | 1,
+  phases: ApiPhase[],
+  reorder: ReorderMutation,
+) {
+  const index = phases.findIndex((phase) => phase.id === phaseId);
+  const targetIndex = index + direction;
+  if (index < 0 || targetIndex < 0 || targetIndex >= phases.length) return;
+  const next = [...phases];
+  const [moved] = next.splice(index, 1);
+  next.splice(targetIndex, 0, moved);
+  reorder.mutate({ type: "phases", phaseIds: next.map((phase) => phase.id) });
+}
+
+function reorderTask(task: ApiTask, direction: -1 | 1, tasks: ApiTask[], reorder: ReorderMutation) {
+  const groups = buildTaskStepGroups(tasks, task.id, direction);
+  if (groups.length > 0) reorder.mutate({ type: "tasks", groups });
+}
+
+function moveTask(input: {
+  movingTask: ApiTask | null;
+  phaseId: string | null;
+  tasks: ApiTask[];
+  clearMovingTask: (task: ApiTask | null) => void;
+  reorder: ReorderMutation;
+}) {
+  const { movingTask, phaseId, tasks, clearMovingTask, reorder } = input;
+  if (!movingTask) return;
+  const groups = buildTaskMoveGroups(tasks, movingTask.id, phaseId);
+  clearMovingTask(null);
+  if (groups.length > 0) reorder.mutate({ type: "tasks", groups });
 }

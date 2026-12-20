@@ -43,13 +43,9 @@ export function TaskLabels({
 
   const busy = applyMutation.isPending || createMutation.isPending;
   const mutationError = applyMutation.error ?? createMutation.error;
-  const error = query.isError
-    ? "Unable to load labels"
-    : mutationError instanceof Error
-      ? mutationError.message
-      : mutationError
-        ? "Unable to update labels"
-        : undefined;
+  let error: string | undefined;
+  if (query.isError) error = "Unable to load labels";
+  else if (mutationError instanceof Error) error = mutationError.message;
 
   function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -57,7 +53,11 @@ export function TaskLabels({
     const form = new FormData(element);
     createMutation.mutate(
       { name: textField(form, "name"), color: textField(form, "color") },
-      { onSuccess: () => element.reset() },
+      {
+        onSuccess: () => {
+          element.reset();
+        },
+      },
     );
   }
 

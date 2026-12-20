@@ -171,7 +171,150 @@ export function validateTransformedProject(
   }
   assertAcyclicDependencies(edges);
 
-  if (options.policy) validatePolicyPreservation(original, proposed, options.policy);
+  if (options.policy) {
+    validatePolicyPreservation(original, proposed, options.policy);
+    validateSplitReplacementOperations(original, proposed, options.policy);
+  }
+}
+
+function validateSplitReplacementOperations(
+  original: AIProjectContext,
+  proposed: TransformedProject,
+  policy: OperationPolicy,
+): void {
+  const originalTasks = new Map(original.tasks.map((task) => [task.id, task]));
+  for (const operation of policy.operationPlan.filter(
+    (item) => item.operation === "SPLIT_REPLACE",
+  )) {
+    const mappings = operation.replacementMappings ?? [];
+    assert(
+      operation.destructive && mappings.length > 0,
+      "INVALID_SPLIT_REPLACEMENT",
+      "A replacement split must be destructive and include replacement mappings",
+    );
+    assert(
+      new Set(mappings.map((mapping) => mapping.originalTaskId)).size === mappings.length,
+      "INVALID_SPLIT_REPLACEMENT",
+      "A task can only be replaced once in a split operation",
+    );
+    for (const mapping of mappings) {
+      validateSplitReplacementMapping({
+        original,
+        proposed,
+        policy,
+        operation,
+        mapping,
+        originalTasks,
+      });
+    }
+  }
+}
+
+function validateSplitReplacementMapping(input: {
+  original: AIProjectContext;
+  proposed: TransformedProject;
+  policy: OperationPolicy;
+  operation: OperationPolicy["operationPlan"][number];
+  mapping: NonNullable<OperationPolicy["operationPlan"][number]["replacementMappings"]>[number];
+  originalTasks: Map<string, AIProjectContext["tasks"][number]>;
+}): void {
+  const { original, proposed, policy, operation, mapping, originalTasks } = input;
+  const originalTask = originalTasks.get(mapping.originalTaskId);
+  const firstRef = mapping.dependencyMapping.firstReplacementRef;
+  const finalRef = mapping.dependencyMapping.finalReplacementRef;
+  const outgoing = original.tasks
+    .filter((task) => task.dependencies.includes(mapping.originalTaskId))
+    .map((task) => task.id)
+    .sort();
+  assert(
+    Boolean(originalTask) &&
+      operation.target.ids.includes(mapping.originalTaskId) &&
+      policy.permissions.delete.includes(mapping.originalTaskId) &&
+      !proposed.tasks.some((task) => task.id === mapping.originalTaskId),
+    "INVALID_SPLIT_REPLACEMENT",
+    `Original task ${mapping.originalTaskId} is not safely authorized for replacement`,
+  );
+  validateReplacementRefs({
+    proposed,
+    refs: mapping.replacementTaskRefs,
+    firstRef,
+    finalRef,
+    originalTaskId: mapping.originalTaskId,
+  });
+  assertDependencySnapshot(mapping, originalTask?.dependencies ?? [], outgoing);
+  validateReplacementIncoming(
+    proposed,
+    originalTask?.dependencies ?? [],
+    firstRef,
+    mapping.originalTaskId,
+  );
+  validateReplacementOutgoing(proposed, outgoing, finalRef, mapping.originalTaskId);
+}
+
+function validateReplacementRefs(input: {
+  proposed: TransformedProject;
+  refs: string[];
+  firstRef: string;
+  finalRef: string;
+  originalTaskId: string;
+}): void {
+  const { proposed, refs, firstRef, finalRef, originalTaskId } = input;
+  assert(
+    refs.length >= 2 &&
+      new Set(refs).size === refs.length &&
+      refs[0] === firstRef &&
+      refs[refs.length - 1] === finalRef &&
+      refs.every((ref) => proposed.tasks.some((task) => task.id === null && task.ref === ref)),
+    "INVALID_SPLIT_REPLACEMENT",
+    `Replacement task refs for ${originalTaskId} are invalid`,
+  );
+}
+
+function assertDependencySnapshot(
+  mapping: NonNullable<OperationPolicy["operationPlan"][number]["replacementMappings"]>[number],
+  incoming: string[],
+  outgoing: string[],
+): void {
+  assert(
+    JSON.stringify([...mapping.dependencyMapping.incoming].sort()) ===
+      JSON.stringify([...incoming].sort()) &&
+      JSON.stringify([...mapping.dependencyMapping.outgoing].sort()) === JSON.stringify(outgoing),
+    "INVALID_SPLIT_REPLACEMENT",
+    `Dependency mapping for ${mapping.originalTaskId} does not match the project`,
+  );
+}
+
+function validateReplacementIncoming(
+  proposed: TransformedProject,
+  incoming: string[],
+  firstRef: string,
+  originalTaskId: string,
+): void {
+  const first = proposed.tasks.find((task) => task.ref === firstRef);
+  assert(
+    Boolean(first) && incoming.every((id) => first?.dependencies.includes(id)),
+    "INVALID_SPLIT_REPLACEMENT",
+    `Incoming dependencies for ${originalTaskId} were not preserved`,
+  );
+}
+
+function validateReplacementOutgoing(
+  proposed: TransformedProject,
+  outgoing: string[],
+  finalRef: string,
+  originalTaskId: string,
+): void {
+  assert(
+    outgoing.every((id) => {
+      const task = proposed.tasks.find((candidate) => candidate.id === id);
+      return (
+        Boolean(task?.dependencies.includes(finalRef)) &&
+        !task?.dependencies.includes(originalTaskId)
+      );
+    }),
+    "INVALID_SPLIT_REPLACEMENT",
+    `Outgoing dependencies for ${originalTaskId} were not migrated`,
+  );
 }
 
 function validatePolicyPreservation(
@@ -181,7 +324,163 @@ function validatePolicyPreservation(
 ): void {
   validateMissingTasks(original.tasks, proposed.tasks, policy);
   validateMissingPhases(original.phases, proposed.phases, policy);
+  validateCreatedEntities(proposed, policy);
+  validateProjectFields(original.project, proposed, policy);
   validateExistingTaskFields(original.tasks, proposed.tasks, policy);
+  validateExistingPhaseFields(original.phases, proposed.phases, policy);
+  validateOrderingPreservation(original, proposed, policy);
+  validateSplitDependencyPreservation(original, proposed, policy);
+}
+
+function validateCreatedEntities(proposed: TransformedProject, policy: OperationPolicy): void {
+  assert(
+    policy.permissions.create.includes("phase") ||
+      proposed.phases.every((phase) => phase.id !== null),
+    "UNAUTHORIZED_ENTITY_CREATION",
+    "A phase was added without an allowed phase creation operation",
+  );
+  assert(
+    policy.permissions.create.includes("task") || proposed.tasks.every((task) => task.id !== null),
+    "UNAUTHORIZED_ENTITY_CREATION",
+    "A task was added without an allowed task creation operation",
+  );
+  assert(
+    policy.permissions.create.includes("milestone") || (proposed.newMilestones?.length ?? 0) === 0,
+    "UNAUTHORIZED_ENTITY_CREATION",
+    "A milestone was added without an allowed milestone creation operation",
+  );
+}
+
+function validateProjectFields(
+  original: AIProjectContext["project"],
+  proposed: TransformedProject,
+  policy: OperationPolicy,
+): void {
+  const values: Record<string, unknown> = {
+    name: proposed.name,
+    description: proposed.description,
+    status: proposed.status ?? original.status,
+    priority: proposed.priority ?? original.priority,
+    startDate: proposed.startDate === undefined ? original.startDate : proposed.startDate,
+    dueDate: proposed.dueDate === undefined ? original.dueDate : proposed.dueDate,
+    color: proposed.color === undefined ? original.color : proposed.color,
+    icon: proposed.icon === undefined ? original.icon : proposed.icon,
+  };
+  const originalValues: Record<string, unknown> = original;
+  for (const [field, value] of Object.entries(values)) {
+    if (JSON.stringify(value) === JSON.stringify(originalValues[field])) continue;
+    assert(
+      policy.permissions.update.includes(`project.${field}`),
+      "UNAUTHORIZED_FIELD_CHANGE",
+      `Project changed protected field ${field}`,
+    );
+  }
+}
+
+function validateExistingPhaseFields(
+  original: AIProjectContext["phases"],
+  proposed: TransformedProject["phases"],
+  policy: OperationPolicy,
+): void {
+  const originals = new Map(original.map((phase) => [phase.id, phase]));
+  const phaseFields = ["name", "description", "startDate", "dueDate", "isOnHold"];
+  for (const phase of proposed) {
+    if (!phase.id) continue;
+    const before = originals.get(phase.id);
+    if (!before) continue;
+    const values: Record<string, unknown> = phase;
+    const originalValues: Record<string, unknown> = before;
+    for (const field of phaseFields) {
+      if (values[field] === undefined) continue;
+      if (JSON.stringify(values[field]) === JSON.stringify(originalValues[field])) continue;
+      assert(
+        policy.permissions.update.includes(`phase.${field}`),
+        "UNAUTHORIZED_FIELD_CHANGE",
+        `Existing Phase ${phase.id} changed protected field ${field}`,
+      );
+    }
+  }
+}
+
+function allowsReorder(policy: OperationPolicy, entityType: "TASK" | "PHASE"): boolean {
+  return policy.operationPlan.some((operation) =>
+    entityType === "TASK"
+      ? operation.operation === "REORDER_TASK"
+      : operation.operation === "REORDER_PHASE",
+  );
+}
+
+function validateOrderingPreservation(
+  original: AIProjectContext,
+  proposed: TransformedProject,
+  policy: OperationPolicy,
+): void {
+  const originalPhaseOrder = original.phases.map((phase) => phase.id);
+  const proposedPhaseOrder = proposed.phases.flatMap((phase) =>
+    phase.id === null ? [] : [phase.id],
+  );
+  if (!allowsReorder(policy, "PHASE")) {
+    assert(
+      JSON.stringify(originalPhaseOrder) === JSON.stringify(proposedPhaseOrder),
+      "UNAUTHORIZED_REORDER",
+      "Phase order can only change during a phase reorder operation",
+    );
+  }
+  if (allowsReorder(policy, "TASK")) return;
+  const originalById = new Map(original.tasks.map((task) => [task.id, task]));
+  for (const phase of original.phases) {
+    const oldOrder = original.tasks
+      .filter((task) => task.phaseId === phase.id)
+      .map((task) => task.id)
+      .filter((id) => proposed.tasks.some((task) => task.id === id && task.phaseId === phase.id));
+    const newOrder = proposed.tasks
+      .filter(
+        (task) =>
+          task.id !== null &&
+          task.phaseId === phase.id &&
+          originalById.get(task.id)?.phaseId === phase.id,
+      )
+      .flatMap((task) => (task.id === null ? [] : [task.id]));
+    assert(
+      JSON.stringify(oldOrder) === JSON.stringify(newOrder),
+      "UNAUTHORIZED_REORDER",
+      `Task order in phase ${phase.id} can only change during a task reorder operation`,
+    );
+  }
+}
+
+function validateSplitDependencyPreservation(
+  original: AIProjectContext,
+  proposed: TransformedProject,
+  policy: OperationPolicy,
+): void {
+  const splitMappings = policy.operationPlan
+    .filter((operation) => operation.operation === "SPLIT_REPLACE")
+    .flatMap((operation) => operation.replacementMappings ?? []);
+  if (
+    splitMappings.length === 0 ||
+    policy.operationPlan.some((operation) => operation.operation === "UPDATE_DEPENDENCY")
+  ) {
+    return;
+  }
+  const finalRefs = new Map(
+    splitMappings.map((mapping) => [
+      mapping.originalTaskId,
+      mapping.dependencyMapping.finalReplacementRef,
+    ]),
+  );
+  for (const task of original.tasks) {
+    if (splitMappings.some((mapping) => mapping.originalTaskId === task.id)) continue;
+    const proposedTask = proposed.tasks.find((item) => item.id === task.id);
+    if (!proposedTask) continue;
+    const expected = task.dependencies.map((id) => finalRefs.get(id) ?? id);
+    assert(
+      JSON.stringify([...proposedTask.dependencies].sort()) ===
+        JSON.stringify([...expected].sort()),
+      "INVALID_SPLIT_REPLACEMENT",
+      `Unrelated dependencies for task ${task.id} changed during replacement`,
+    );
+  }
 }
 
 function validateMissingTasks(
@@ -243,6 +542,7 @@ function validateTaskFieldChanges(
     phaseId: task.phaseId,
     startDate: task.startDate,
     dueDate: task.dueDate,
+    dependencies: task.dependencies,
   };
   const originalValues: Record<string, unknown> = {
     title: old.title,
@@ -253,12 +553,16 @@ function validateTaskFieldChanges(
     phaseId: old.phaseId,
     startDate: old.startDate,
     dueDate: old.dueDate,
+    dependencies: old.dependencies,
   };
   for (const [field, value] of Object.entries(values)) {
     if (JSON.stringify(value) === JSON.stringify(originalValues[field])) continue;
     const permission = `task.${field}`;
     const relationshipAllowed =
-      permission === "task.phaseId" && policy.permissions.relationships.includes("task.phaseId");
+      (permission === "task.phaseId" &&
+        policy.permissions.relationships.includes("task.phaseId")) ||
+      (permission === "task.dependencies" &&
+        policy.permissions.relationships.includes("task.dependencies"));
     assert(
       policy.permissions.update.includes(permission) || relationshipAllowed,
       "UNAUTHORIZED_FIELD_CHANGE",

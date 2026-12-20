@@ -33,14 +33,30 @@ const phaseSchema = z.object({
 
 export const operationTypeSchema = z.enum([
   "ADD",
+  "ADD_TASK",
+  "ADD_PHASE",
   "UPDATE",
+  "UPDATE_TASK",
+  "UPDATE_PHASE",
+  "UPDATE_DEPENDENCY",
   "REMOVE",
   "SPLIT",
+  "SPLIT_PHASE",
+  "SPLIT_TASK",
+  "SPLIT_REPLACE",
   "MERGE",
+  "MERGE_PHASE",
+  "MERGE_TASK",
   "MOVE",
+  "MOVE_TASK",
+  "MOVE_PHASE",
   "REORDER",
+  "REORDER_TASK",
+  "REORDER_PHASE",
   "RESCHEDULE",
+  "RESCHEDULE_TASK",
   "DUPLICATE",
+  "DUPLICATE_TASK",
 ]);
 export const entityTypeSchema = z.enum(["PROJECT", "PHASE", "TASK", "MILESTONE", "DEPENDENCY"]);
 
@@ -54,6 +70,20 @@ export const operationIntentSchema = z.object({
   requestedChanges: z.array(z.string()),
   destructive: z.boolean(),
   explicitlyAuthorizedDeletions: z.array(z.string()),
+  replacementMappings: z
+    .array(
+      z.object({
+        originalTaskId: z.string().min(1),
+        replacementTaskRefs: z.array(z.string().min(1)).min(2),
+        dependencyMapping: z.object({
+          incoming: z.array(z.string()),
+          outgoing: z.array(z.string()),
+          firstReplacementRef: z.string().min(1),
+          finalReplacementRef: z.string().min(1),
+        }),
+      }),
+    )
+    .optional(),
 });
 
 export const transformationIntentSchema = z.object({
@@ -120,7 +150,17 @@ function toGeminiSchemaNode(value: unknown): unknown {
 export const transformedProjectGeminiSchema = toGeminiSchemaNode(
   z.toJSONSchema(transformedProjectSchema, { target: "openapi-3.0" }),
 ) as Record<string, unknown>;
-export const transformRequestSchema = z.object({ instruction: z.string() });
+export const recommendedPromptIdSchema = z.enum([
+  "organize-phases",
+  "fill-gaps",
+  "break-down-tasks",
+  "improve-sequence",
+]);
+export type RecommendedPromptId = z.infer<typeof recommendedPromptIdSchema>;
+export const transformRequestSchema = z.object({
+  instruction: z.string(),
+  recommendedPromptId: recommendedPromptIdSchema.optional(),
+});
 export const confirmRequestSchema = z
   .object({
     proposalId: z.string().trim().min(1),

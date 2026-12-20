@@ -2,19 +2,29 @@ import { ConflictError } from "../../../lib/errors";
 import type {
   OperationIntent,
   OperationType,
+  RecommendedPromptId,
   TransformationIntent,
   TransformedProject,
 } from "../schemas/project-ai.schema";
 import type { AIProjectContext } from "./project-context.service";
+import { resolveTargets, type ResolvableEntityType } from "./target-resolution.service";
 
-export const POLICY_VERSION = "2";
-export const PROMPT_VERSION = "2";
+export const POLICY_VERSION = "3";
+export const PROMPT_VERSION = "3";
 
 const TASK_PRIORITY = "task.priority";
 const TASK_PHASE_ID = "task.phaseId";
 const TASK_START_DATE = "task.startDate";
 const TASK_DUE_DATE = "task.dueDate";
 const PHASE_POSITION = "phase.position";
+const ENTITY_TASK = "task";
+const ENTITY_PHASE = "phase";
+const ENTITY_PROJECT = "project";
+const FIELD_STATUS = "status";
+const FIELD_TITLE = "title";
+const FIELD_NAME = "name";
+const FIELD_DESCRIPTION = "description";
+const TASK_DEPENDENCIES = "task.dependencies";
 
 export interface OperationPolicy {
   operationPlan: OperationIntent[];
@@ -32,6 +42,7 @@ export interface OperationPolicy {
   requiresDestructiveConfirmation: boolean;
   policyVersion: string;
   promptVersion: string;
+  recommendedPromptId: RecommendedPromptId | null;
 }
 
 const OPERATION_PATTERNS: { operation: OperationType; pattern: RegExp }[] = [
@@ -44,7 +55,8 @@ const OPERATION_PATTERNS: { operation: OperationType; pattern: RegExp }[] = [
   { operation: "MOVE", pattern: /\b(move|reassign|assign|place)\b/i },
   {
     operation: "REORDER",
-    pattern: /\b(rearrange|reorder|sequence|sequencing)\b|\border of\b|\barrange\b/i,
+    pattern:
+      /\b(rearrange|reorder|sequence|sequencing|ordered|ordering)\b|\border of\b|\barrange\b/i,
   },
   { operation: "RESCHEDULE", pattern: /\b(reschedule|push back|deadline|adjust.*date)\b/i },
   { operation: "DUPLICATE", pattern: /\b(copy|duplicate|make a copy)\b/i },
@@ -53,15 +65,62 @@ const OPERATION_PATTERNS: { operation: OperationType; pattern: RegExp }[] = [
   { operation: "UPDATE", pattern: /\b(change|update|rename|set|modify)\b/i },
 ];
 
-interface NamedMergeIds {
-  destination: string | null;
-  source: string[];
+function inferEntityType(instruction: string): OperationIntent["target"]["entityType"] {
+  if (/\bphase(s)?\b/i.test(instruction)) return "PHASE";
+  if (/\btask(s)?\b/i.test(instruction)) return "TASK";
+  if (/\bproject\b/i.test(instruction)) return "PROJECT";
+  return "PROJECT";
+}
+
+function inferOperationEntityTypes(
+  operation: OperationType,
+  instruction: string,
+): OperationIntent["target"]["entityType"][] {
+  const mentionsTasks = /\btasks?\b/i.test(instruction);
+  const mentionsPhases = /\bphases?\b/i.test(instruction);
+  const multipleTypes = ["ADD", "REORDER"].includes(operation) && mentionsTasks && mentionsPhases;
+  if (multipleTypes) return ["TASK", "PHASE"];
+  const taskOnly = ["ADD", "MOVE"].includes(operation) && mentionsTasks;
+  if (taskOnly) return ["TASK"];
+  if (operation === "SPLIT" && mentionsPhases) return ["PHASE"];
+  return [inferEntityType(instruction)];
+}
+
+function fallbackOperations(instruction: string): OperationIntent[] {
+  const referencedIds =
+    instruction.match(
+      /[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/gi,
+    ) ?? [];
+  return OPERATION_PATTERNS.filter(
+    ({ operation, pattern }) =>
+      pattern.test(instruction) &&
+      !(operation === "MOVE" && /\bplace each (?:new )?tasks?\b/i.test(instruction)),
+  ).flatMap(({ operation }) =>
+    inferOperationEntityTypes(operation, instruction).map((entityType) => {
+      const destructive =
+        operation === "REMOVE" ||
+        operation === "MERGE" ||
+        /\b(replace|delete|remove|merge|combine|consolidate)\b/i.test(instruction);
+      return {
+        operation,
+        target: {
+          entityType,
+          ids: operation === "MERGE" || operation === "REMOVE" ? referencedIds : [],
+        },
+        scope: "TARGET_ONLY" as const,
+        requestedChanges: [instruction],
+        destructive,
+        explicitlyAuthorizedDeletions:
+          operation === "MERGE" || operation === "REMOVE" ? referencedIds : [],
+      };
+    }),
+  );
 }
 
 function resolveNamedMergeIds(
   original: AIProjectContext | undefined,
   instruction: string,
-): NamedMergeIds {
+): { destination: string | null; source: string[] } {
   if (!original) return { destination: null, source: [] };
   const lower = instruction.toLowerCase();
   const matched = original.phases
@@ -80,49 +139,7 @@ function resolveNamedMergeIds(
       : undefined;
     if (namedDestination) destination = namedDestination.id;
   }
-
-  return {
-    destination,
-    source: matched.filter((id) => id !== destination),
-  };
-}
-
-function inferEntityType(instruction: string): OperationIntent["target"]["entityType"] {
-  if (/\bphase(s)?\b/i.test(instruction)) return "PHASE";
-  if (/\btask(s)?\b/i.test(instruction)) return "TASK";
-  if (/\bproject\b/i.test(instruction)) return "PROJECT";
-  return "PROJECT";
-}
-
-function fallbackOperations(instruction: string): OperationIntent[] {
-  const operations: OperationIntent[] = [];
-  const entityType = inferEntityType(instruction);
-
-  const referencedIds =
-    instruction.match(
-      /[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/gi,
-    ) ?? [];
-  for (const { operation, pattern } of OPERATION_PATTERNS) {
-    if (!pattern.test(instruction)) continue;
-    const destructive =
-      operation === "REMOVE" ||
-      operation === "MERGE" ||
-      /\b(replace|delete|remove|merge|combine|consolidate)\b/i.test(instruction);
-    operations.push({
-      operation,
-      target: {
-        entityType,
-        ids: operation === "MERGE" || operation === "REMOVE" ? referencedIds : [],
-      },
-      scope: "TARGET_ONLY",
-      requestedChanges: [instruction],
-      destructive,
-      explicitlyAuthorizedDeletions:
-        operation === "MERGE" || operation === "REMOVE" ? referencedIds : [],
-    });
-  }
-
-  return operations;
+  return { destination, source: matched.filter((id) => id !== destination) };
 }
 
 function fallbackIntent(
@@ -130,32 +147,32 @@ function fallbackIntent(
   original: AIProjectContext | undefined,
 ): TransformationIntent {
   const fallback = fallbackOperations(instruction);
-  const namedMerge = fallback.find((operation) => operation.operation === "MERGE")
+  const namedMerge = fallback.some((operation) => operation.operation === "MERGE")
     ? resolveNamedMergeIds(original, instruction)
     : null;
   if (namedMerge && namedMerge.source.length > 0) {
-    return {
-      operations: fallback.map((operation) =>
-        operation.operation === "MERGE"
-          ? {
-              ...operation,
-              target: {
-                entityType: "PHASE",
-                ids: namedMerge.destination ? [namedMerge.destination] : namedMerge.source,
-              },
-              explicitlyAuthorizedDeletions: namedMerge.source,
-              destructive: true,
-            }
-          : operation,
-      ),
-      requiresClarification: false,
-    };
+    const operations = fallback.map((operation) =>
+      operation.operation === "MERGE"
+        ? {
+            ...operation,
+            target: {
+              entityType: "PHASE" as const,
+              ids: namedMerge.destination ? [namedMerge.destination] : namedMerge.source,
+            },
+            explicitlyAuthorizedDeletions: namedMerge.source,
+            destructive: true,
+          }
+        : operation,
+    );
+    return { operations, requiresClarification: false };
   }
-  const mergeNeedsClarification = fallback.some(
-    (operation) =>
-      operation.operation === "MERGE" && operation.explicitlyAuthorizedDeletions.length === 0,
-  );
-  if (mergeNeedsClarification) {
+
+  if (
+    fallback.some(
+      (operation) =>
+        operation.operation === "MERGE" && operation.explicitlyAuthorizedDeletions.length === 0,
+    )
+  ) {
     return {
       operations: [],
       requiresClarification: true,
@@ -173,68 +190,197 @@ function fallbackIntent(
   };
 }
 
+const CANONICAL_MAP: Record<string, Record<string, OperationType>> = {
+  ADD: { PHASE: "ADD_PHASE", TASK: "ADD_TASK" },
+  UPDATE: { PHASE: "UPDATE_PHASE", TASK: "UPDATE_TASK" },
+  SPLIT: { PHASE: "SPLIT_PHASE", TASK: "SPLIT_REPLACE" },
+  SPLIT_TASK: { TASK: "SPLIT_REPLACE" },
+  MERGE: { PHASE: "MERGE_PHASE", TASK: "MERGE_TASK" },
+  MOVE: { PHASE: "MOVE_PHASE", TASK: "MOVE_TASK" },
+  REORDER: { PHASE: "REORDER_PHASE", TASK: "REORDER_TASK" },
+  RESCHEDULE: { TASK: "RESCHEDULE_TASK" },
+  DUPLICATE: { TASK: "DUPLICATE_TASK" },
+};
+
+function canonicalOperation(operation: OperationIntent): OperationIntent {
+  const canonical = CANONICAL_MAP[operation.operation]?.[operation.target.entityType];
+  return canonical ? { ...operation, operation: canonical } : operation;
+}
+
+function canonicalizeIntent(intent: TransformationIntent): TransformationIntent {
+  return { ...intent, operations: intent.operations.map(canonicalOperation) };
+}
+
+function hasResolvableTarget(
+  operation: OperationIntent,
+): operation is OperationIntent & { target: { entityType: ResolvableEntityType; ids: string[] } } {
+  return operation.target.entityType === "PHASE" || operation.target.entityType === "TASK";
+}
+
+function operationDeletionIds(
+  operation: OperationIntent,
+  instruction: string,
+  original: AIProjectContext | undefined,
+  mergeSources: string[],
+): string[] {
+  if (operation.operation === "REMOVE") {
+    if (!original || !hasResolvableTarget(operation)) return [];
+    const entities = operation.target.entityType === "PHASE" ? original.phases : original.tasks;
+    const textualIds = entities
+      .map((entity) => entity.id)
+      .filter((id) => instruction.toLowerCase().includes(id.toLowerCase()));
+    const resolution = resolveTargets(
+      original,
+      instruction,
+      operation.target.entityType,
+      textualIds,
+    );
+    return resolution.status === "RESOLVED" ? resolution.ids : [];
+  }
+  if (["SPLIT_REPLACE", "SPLIT_TASK"].includes(operation.operation)) {
+    return [
+      ...new Set(operation.replacementMappings?.map((mapping) => mapping.originalTaskId) ?? []),
+    ];
+  }
+  return [...new Set(mergeSources)];
+}
+
+function resolveOperationTarget(
+  operation: OperationIntent,
+  explicitIds: string[],
+  instruction: string,
+  original?: AIProjectContext,
+): OperationIntent {
+  if (!original || !hasResolvableTarget(operation)) {
+    return operation;
+  }
+  const resolution = resolveTargets(original, instruction, operation.target.entityType, [
+    ...new Set([...operation.target.ids, ...explicitIds]),
+  ]);
+  if (resolution.status === "AMBIGUOUS") {
+    throw new ConflictError(
+      "AMBIGUOUS_TARGET",
+      resolution.reason ?? "The target entity is ambiguous and needs clarification.",
+    );
+  }
+  if (resolution.status === "NOT_FOUND" && operation.target.ids.length > 0) {
+    throw new ConflictError(
+      "TARGET_NOT_FOUND",
+      resolution.reason ?? `The requested target was not found in the ${ENTITY_PROJECT}.`,
+    );
+  }
+  if (resolution.status === "RESOLVED" && operation.target.ids.length === 0) {
+    return { ...operation, target: { ...operation.target, ids: resolution.ids } };
+  }
+  return operation;
+}
+
+function normalizeOperationIntent(
+  operation: OperationIntent,
+  instruction: string,
+  original?: AIProjectContext,
+): OperationIntent {
+  const namedIds =
+    operation.operation === "MERGE"
+      ? resolveNamedMergeIds(original, instruction)
+      : { destination: null, source: [] };
+  const destructive =
+    operation.destructive || ["REMOVE", "MERGE", "SPLIT_REPLACE"].includes(operation.operation);
+  const explicitIds = operationDeletionIds(operation, instruction, original, namedIds.source);
+
+  const targetOperation =
+    operation.operation === "REMOVE"
+      ? { ...operation, target: { ...operation.target, ids: explicitIds } }
+      : operation;
+  const resolved = resolveOperationTarget(targetOperation, explicitIds, instruction, original);
+  if (["REMOVE", "MERGE"].includes(resolved.operation) && !destructive) {
+    throw new ConflictError(
+      "DESTRUCTIVE_APPROVAL_REQUIRED",
+      `${resolved.operation} requires explicit destructive approval.`,
+    );
+  }
+  if (resolved.operation === "MERGE" && explicitIds.length === 0) {
+    throw new ConflictError(
+      "CLARIFICATION_REQUIRED",
+      "Choose the source and destination entities to merge, and explicitly confirm the entities that will be removed.",
+    );
+  }
+  return canonicalOperation({
+    ...resolved,
+    destructive,
+    explicitlyAuthorizedDeletions: explicitIds,
+  });
+}
+
 export function resolveTransformationIntent(
   instruction: string,
   aiIntent: TransformationIntent | undefined,
   original?: AIProjectContext,
 ): TransformationIntent {
   const determined = fallbackIntent(instruction, original);
-  if (aiIntent) {
-    if (aiIntent.requiresClarification) {
-      if (!determined.requiresClarification) return determined;
-      throw new ConflictError(
-        "CLARIFICATION_REQUIRED",
-        aiIntent.clarificationReason ??
-          determined.clarificationReason ??
-          "The instruction is ambiguous and needs clarification.",
-      );
-    }
-    if (aiIntent.operations.length > 0) {
-      const normalized = aiIntent.operations.map((operation) => {
-        const namedIds: NamedMergeIds =
-          operation.operation === "MERGE"
-            ? resolveNamedMergeIds(original, instruction)
-            : { destination: null, source: [] };
-        const destructive =
-          operation.destructive ||
-          operation.operation === "REMOVE" ||
-          operation.operation === "MERGE";
-        const explicitIds =
-          operation.operation === "REMOVE"
-            ? [...new Set([...operation.explicitlyAuthorizedDeletions, ...operation.target.ids])]
-            : [...new Set([...operation.explicitlyAuthorizedDeletions, ...namedIds.source])];
-
-        if ((operation.operation === "REMOVE" || operation.operation === "MERGE") && !destructive) {
-          throw new ConflictError(
-            "DESTRUCTIVE_APPROVAL_REQUIRED",
-            `${operation.operation} requires explicit destructive approval.`,
-          );
-        }
-        if (operation.operation === "MERGE" && explicitIds.length === 0) {
-          throw new ConflictError(
-            "CLARIFICATION_REQUIRED",
-            "Choose the source and destination entities to merge, and explicitly confirm the entities that will be removed.",
-          );
-        }
-
-        return { ...operation, destructive, explicitlyAuthorizedDeletions: explicitIds };
-      });
-      return { ...aiIntent, operations: normalized };
-    }
+  if (!aiIntent) return canonicalizeIntent(determined);
+  if (aiIntent.requiresClarification) {
+    if (!determined.requiresClarification) return canonicalizeIntent(determined);
+    throw new ConflictError(
+      "CLARIFICATION_REQUIRED",
+      aiIntent.clarificationReason ??
+        determined.clarificationReason ??
+        "The instruction is ambiguous and needs clarification.",
+    );
   }
-
-  return determined;
+  if (aiIntent.operations.length === 0) return canonicalizeIntent(determined);
+  return {
+    ...aiIntent,
+    operations: aiIntent.operations.map((operation) =>
+      normalizeOperationIntent(operation, instruction, original),
+    ),
+  };
 }
 
-function addUpdateFields(text: string, update: string[]) {
-  if (/\b(priority)\b/i.test(text)) update.push(TASK_PRIORITY, "project.priority");
+function addUpdateFields(text: string, update: string[]): void {
+  if (/\b(priority)\b/i.test(text)) update.push(TASK_PRIORITY, `${ENTITY_PROJECT}.priority`);
   if (/\b(title|name|rename)\b/i.test(text))
-    update.push("task.title", "phase.name", "project.name");
+    update.push(
+      `${ENTITY_TASK}.${FIELD_TITLE}`,
+      `${ENTITY_PHASE}.${FIELD_NAME}`,
+      `${ENTITY_PROJECT}.${FIELD_NAME}`,
+    );
   if (/\b(description|details)\b/i.test(text))
-    update.push("task.description", "phase.description", "project.description");
-  if (/\b(status(?:es)?|progress|complete|completed)\b/i.test(text)) update.push("task.status");
+    update.push(
+      `${ENTITY_TASK}.${FIELD_DESCRIPTION}`,
+      `${ENTITY_PHASE}.${FIELD_DESCRIPTION}`,
+      `${ENTITY_PROJECT}.${FIELD_DESCRIPTION}`,
+    );
+  if (/\b(status(?:es)?|progress|complete|completed)\b/i.test(text))
+    update.push(`${ENTITY_TASK}.${FIELD_STATUS}`);
   if (/\b(date|due|deadline|start)\b/i.test(text))
-    update.push(TASK_START_DATE, TASK_DUE_DATE, "phase.startDate", "phase.dueDate");
+    update.push(
+      TASK_START_DATE,
+      TASK_DUE_DATE,
+      `${ENTITY_PHASE}.startDate`,
+      `${ENTITY_PHASE}.dueDate`,
+      `${ENTITY_PROJECT}.startDate`,
+      `${ENTITY_PROJECT}.dueDate`,
+    );
+  if (/\b(status|progress)\b/i.test(text)) update.push(`${ENTITY_PROJECT}.${FIELD_STATUS}`);
+}
+
+function addTaskUpdateFields(text: string, update: string[]): void {
+  if (/\bpriority\b/i.test(text)) update.push(TASK_PRIORITY);
+  if (/\b(title|rename|name)\b/i.test(text)) update.push(`${ENTITY_TASK}.${FIELD_TITLE}`);
+  if (/\b(description|details)\b/i.test(text)) update.push(`${ENTITY_TASK}.${FIELD_DESCRIPTION}`);
+  if (/\bstatus|progress|complete|completed\b/i.test(text))
+    update.push(`${ENTITY_TASK}.${FIELD_STATUS}`);
+  if (/\b(date|due|deadline|start)\b/i.test(text)) update.push(TASK_START_DATE, TASK_DUE_DATE);
+  if (/\b(estimate|estimated|duration|workload)\b/i.test(text))
+    update.push("task.estimatedMinutes");
+}
+
+function addPhaseUpdateFields(text: string, update: string[]): void {
+  if (/\b(name|title|rename)\b/i.test(text)) update.push(`${ENTITY_PHASE}.${FIELD_NAME}`);
+  if (/\b(description|details)\b/i.test(text)) update.push(`${ENTITY_PHASE}.${FIELD_DESCRIPTION}`);
+  if (/\b(date|due|deadline|start)\b/i.test(text))
+    update.push(`${ENTITY_PHASE}.startDate`, `${ENTITY_PHASE}.dueDate`);
 }
 
 interface MutablePermissions {
@@ -244,48 +390,101 @@ interface MutablePermissions {
   relationships: string[];
 }
 
-function addOperationPermissions(operation: OperationIntent, permissions: MutablePermissions) {
-  if (["ADD", "SPLIT", "DUPLICATE"].includes(operation.operation)) {
+function addCreationPermissions(operation: OperationIntent, permissions: MutablePermissions): void {
+  if (["ADD", "DUPLICATE", "DUPLICATE_TASK"].includes(operation.operation)) {
     permissions.create.push("phase", "task", "milestone");
   }
-  if (["MERGE"].includes(operation.operation)) {
-    permissions.relationships.push(TASK_PHASE_ID, PHASE_POSITION);
-    permissions.deleteIds.push(...operation.explicitlyAuthorizedDeletions);
+  if (["SPLIT", "SPLIT_PHASE"].includes(operation.operation)) {
+    permissions.create.push("phase", "task", "milestone");
   }
+  if (["SPLIT_TASK", "SPLIT_REPLACE"].includes(operation.operation))
+    permissions.create.push("task");
+  if (operation.operation === "ADD_TASK") permissions.create.push("task");
+  if (operation.operation === "ADD_PHASE") permissions.create.push("phase");
+}
+
+function addRelationshipPermissions(
+  operation: OperationIntent,
+  permissions: MutablePermissions,
+): void {
+  if (["MERGE", "MERGE_PHASE", "MERGE_TASK"].includes(operation.operation)) {
+    permissions.relationships.push(TASK_PHASE_ID, PHASE_POSITION);
+  }
+  if (
+    [
+      "MOVE",
+      "MOVE_TASK",
+      "MOVE_PHASE",
+      "SPLIT",
+      "SPLIT_PHASE",
+      "SPLIT_TASK",
+      "SPLIT_REPLACE",
+    ].includes(operation.operation)
+  ) {
+    permissions.relationships.push(TASK_PHASE_ID, PHASE_POSITION);
+  }
+  if (["REORDER", "REORDER_TASK", "REORDER_PHASE"].includes(operation.operation)) {
+    permissions.relationships.push(PHASE_POSITION, "task.position");
+  }
+  if (operation.operation === "UPDATE_DEPENDENCY")
+    permissions.relationships.push(TASK_DEPENDENCIES);
+  if (operation.operation === "SPLIT_REPLACE") permissions.relationships.push(TASK_DEPENDENCIES);
+}
+
+function addUpdatePermissions(operation: OperationIntent, permissions: MutablePermissions): void {
   if (operation.operation === "UPDATE")
     addUpdateFields(operation.requestedChanges.join(" "), permissions.update);
-  if (operation.operation === "RESCHEDULE") {
+  if (operation.operation === "UPDATE_TASK")
+    addTaskUpdateFields(operation.requestedChanges.join(" "), permissions.update);
+  if (operation.operation === "UPDATE_PHASE")
+    addPhaseUpdateFields(operation.requestedChanges.join(" "), permissions.update);
+  if (["RESCHEDULE", "RESCHEDULE_TASK"].includes(operation.operation)) {
     permissions.update.push(TASK_START_DATE, TASK_DUE_DATE, "phase.startDate", "phase.dueDate");
   }
-  if (["MOVE", "SPLIT"].includes(operation.operation)) {
-    permissions.relationships.push(TASK_PHASE_ID, PHASE_POSITION);
+  if (
+    [
+      "MOVE",
+      "MOVE_TASK",
+      "MOVE_PHASE",
+      "SPLIT",
+      "SPLIT_PHASE",
+      "SPLIT_TASK",
+      "SPLIT_REPLACE",
+    ].includes(operation.operation)
+  ) {
     permissions.update.push(TASK_PHASE_ID);
   }
-  if (operation.operation === "SPLIT")
+  if (["SPLIT", "SPLIT_PHASE", "SPLIT_TASK", "SPLIT_REPLACE"].includes(operation.operation)) {
     permissions.update.push("phase.name", "phase.description", PHASE_POSITION);
-  if (operation.operation === "DUPLICATE") {
-    permissions.create.push("phase", "task", "milestone");
   }
-  if (operation.operation === "REORDER") {
-    permissions.relationships.push(PHASE_POSITION, "task.position");
-    permissions.update.push(
-      PHASE_POSITION,
-      "task.position",
-      TASK_START_DATE,
-      TASK_DUE_DATE,
-      "phase.startDate",
-      "phase.dueDate",
-    );
+  if (["REORDER", "REORDER_TASK", "REORDER_PHASE"].includes(operation.operation)) {
+    permissions.update.push(PHASE_POSITION, "task.position");
   }
-  if (operation.operation === "REMOVE") {
+}
+
+function addDeletionPermissions(operation: OperationIntent, permissions: MutablePermissions): void {
+  if (
+    ["MERGE", "MERGE_PHASE", "MERGE_TASK", "REMOVE", "SPLIT_REPLACE"].includes(operation.operation)
+  ) {
     permissions.deleteIds.push(...operation.explicitlyAuthorizedDeletions);
   }
+}
+
+function addOperationPermissions(
+  operation: OperationIntent,
+  permissions: MutablePermissions,
+): void {
+  addCreationPermissions(operation, permissions);
+  addRelationshipPermissions(operation, permissions);
+  addUpdatePermissions(operation, permissions);
+  addDeletionPermissions(operation, permissions);
 }
 
 export function resolveOperationPolicy(
   original: AIProjectContext,
   _proposed: TransformedProject,
   intent: TransformationIntent,
+  recommendedPromptId?: RecommendedPromptId,
 ): OperationPolicy {
   const permissions: MutablePermissions = {
     create: [],
@@ -293,14 +492,13 @@ export function resolveOperationPolicy(
     deleteIds: [],
     relationships: [],
   };
-
   for (const operation of intent.operations) {
     addOperationPermissions(operation, permissions);
   }
 
   const existingEntityIds = [
     ...original.phases.map((phase) => phase.id),
-    ...original.tasks.map((task) => task.id),
+    ...original.tasks.map((phase) => phase.id),
   ];
   const requiresDestructiveConfirmation =
     permissions.deleteIds.length > 0 ||
@@ -324,12 +522,13 @@ export function resolveOperationPolicy(
         "task.startDate",
         "task.dueDate",
         "task.estimatedMinutes",
-        "task.dependencies",
+        TASK_DEPENDENCIES,
       ],
-      protectedRelationships: ["task.dependencies", "task.labels", "task.comments", "milestones"],
+      protectedRelationships: [TASK_DEPENDENCIES, "task.labels", "task.comments", "milestones"],
     },
     requiresDestructiveConfirmation,
     policyVersion: POLICY_VERSION,
     promptVersion: PROMPT_VERSION,
+    recommendedPromptId: recommendedPromptId ?? null,
   };
 }

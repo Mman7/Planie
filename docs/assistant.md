@@ -2,6 +2,8 @@
 
 Planie Assistant is the project-management copilot available at `/assistant`. It keeps conversations in D1, uses the signed-in user's selected project as context, and requires confirmation before applying project changes.
 
+For how the full Assistant differs from project transformation and how Web/Mobile requests flow, see the [AI system overview](ai-system-overview.md).
+
 Opening a conversation sets `?conversation=ID` on `/assistant`. The link restores the selected conversation after a refresh or when opened from a bookmark.
 
 ## What it does
@@ -16,7 +18,7 @@ Opening a conversation sets `?conversation=ID` on `/assistant`. The link restore
 
 The Assistant can answer questions and make proposals. It never applies a mutating operation directly from an AI response.
 
-The shared context preparation, data protection boundaries, and model-output validation flow are documented in the [AI data pipeline](ai-data-pipeline.md).
+The shared context preparation, data protection boundaries, and model-output validation flow are documented in the [AI data pipeline](ai-data-pipeline.md). The complete request lifecycle is in [AI Agent Data Flow](ai-agent-data-flow.md), and prompt/behavior rules are in [AI Behavior and Prompt Architecture](ai-agent-behavior-and-prompts.md).
 
 ## Local setup
 
@@ -183,3 +185,7 @@ pnpm lint
 ```
 
 The API tests cover ownership isolation, context bounds, provider failures, tool loops, proposal expiry, stale proposals, duplicate confirmation, destructive confirmation, transaction rollback, dependency cycles, pagination, and Scheduling Engine integration. Playwright covers the responsive desktop and mobile conversation flow, proposal confirmation, rename, reopen, and deletion.
+
+# Planie Assistant
+
+For how the full Assistant fits alongside project transformations and the playground, see the [AI system overview](ai-system-overview.md).

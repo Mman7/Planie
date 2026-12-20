@@ -1,7 +1,7 @@
 import { ProjectAssigneeSelect } from "./ProjectAssigneeSelect";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useState, type ReactNode } from "react";
-import { useForm, useWatch } from "react-hook-form";
+import { useForm, useWatch, type UseFormSetValue } from "react-hook-form";
 import { format, parseISO } from "date-fns";
 import { TaskComments } from "./TaskComments";
 import { TaskLabels } from "./TaskLabels";
@@ -59,6 +59,45 @@ function getInitialDetailsForm(task: Task): UpdateTaskFormValues {
   };
 }
 
+function mergeWatchedDetailsForm(
+  watched: Partial<UpdateTaskFormValues>,
+  defaults: UpdateTaskFormValues,
+): UpdateTaskFormValues {
+  return {
+    title: watched.title ?? defaults.title,
+    description: watched.description ?? defaults.description,
+    phaseId: watched.phaseId ?? defaults.phaseId,
+    status: watched.status ?? defaults.status,
+    priority: watched.priority ?? defaults.priority,
+    assigneeId: watched.assigneeId ?? defaults.assigneeId,
+    startDate: watched.startDate ?? defaults.startDate,
+    dueDate: watched.dueDate ?? defaults.dueDate,
+    estimatedMinutes: watched.estimatedMinutes ?? defaults.estimatedMinutes,
+  };
+}
+
+function applyDetailsFormPatch(
+  setValue: UseFormSetValue<UpdateTaskFormValues>,
+  patch: Partial<UpdateTaskFormValues>,
+) {
+  for (const [key, value] of Object.entries(patch)) {
+    setValue(key as keyof UpdateTaskFormValues, value as never, { shouldValidate: true });
+  }
+}
+
+function hasOutsidePhaseDateWarning(
+  form: UpdateTaskFormValues,
+  phase: Project["phases"][number] | undefined,
+) {
+  return (
+    Boolean(phase) &&
+    isTaskOutsidePhaseDates(
+      { startDate: form.startDate || null, dueDate: form.dueDate || null },
+      phase ?? { startDate: null, dueDate: null },
+    )
+  );
+}
+
 export function TaskDetailsDialog({
   task,
   project,
@@ -89,35 +128,15 @@ export function TaskDetailsDialog({
     resolver: zodResolver(updateTaskFormSchema),
     defaultValues: initialForm,
   });
-  const watchedForm = useWatch({ control });
-  const form: UpdateTaskFormValues = {
-    title: watchedForm.title ?? initialForm.title,
-    description: watchedForm.description ?? initialForm.description,
-    phaseId: watchedForm.phaseId ?? initialForm.phaseId,
-    status: watchedForm.status ?? initialForm.status,
-    priority: watchedForm.priority ?? initialForm.priority,
-    assigneeId: watchedForm.assigneeId ?? initialForm.assigneeId,
-    startDate: watchedForm.startDate ?? initialForm.startDate,
-    dueDate: watchedForm.dueDate ?? initialForm.dueDate,
-    estimatedMinutes: watchedForm.estimatedMinutes ?? initialForm.estimatedMinutes,
-  };
-
+  const form = mergeWatchedDetailsForm(useWatch({ control }), initialForm);
   const allTasks = getAllProjectTasks(project);
   const blocked = isTaskBlocked(task, project.dependencies, allTasks);
   const currentPhase = project.phases.find((phase) => phase.id === form.phaseId);
-  const outsidePhaseWarning =
-    Boolean(currentPhase) &&
-    isTaskOutsidePhaseDates(
-      { startDate: form.startDate || null, dueDate: form.dueDate || null },
-      currentPhase ?? { startDate: null, dueDate: null },
-    );
-
+  const displayError = error ?? Object.values(errors)[0]?.message;
+  const outsidePhaseWarning = hasOutsidePhaseDateWarning(form, currentPhase);
   const patchForm = (patch: Partial<UpdateTaskFormValues>) => {
-    for (const [key, value] of Object.entries(patch)) {
-      setValue(key as keyof UpdateTaskFormValues, value as never, { shouldValidate: true });
-    }
+    applyDetailsFormPatch(setValue, patch);
   };
-
   const handleSave = handleSubmit(async (values) => {
     setError(null);
     try {
@@ -127,7 +146,6 @@ export function TaskDetailsDialog({
       setError(err instanceof Error ? err.message : "Failed to save task");
     }
   });
-
   return (
     <Dialog
       open
@@ -180,9 +198,9 @@ export function TaskDetailsDialog({
               <TaskComments taskId={task.id} projectId={project.id} userId={currentUser?.id} />
             </TaskSection>
           </div>
-          {(error || Object.values(errors)[0]) && (
+          {displayError && (
             <p className="mt-2 text-sm text-red-700" role="alert">
-              {error ?? Object.values(errors)[0]?.message}
+              {displayError}
             </p>
           )}
         </div>

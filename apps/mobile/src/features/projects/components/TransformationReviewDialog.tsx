@@ -59,6 +59,8 @@ export function TransformationReviewDialog({
               </Text>
             </Card>
 
+            <TransformationOperationDetails proposal={proposal} />
+
             <View className="flex-row gap-2">
               <View className="min-h-[82px] flex-1 rounded-[12px] border border-border bg-card p-3">
                 <Text className="text-[22px] font-bold text-primary">
@@ -78,42 +80,19 @@ export function TransformationReviewDialog({
               </View>
             </View>
 
-            {addedGroups.map((group, index) => (
-              <AddedPhaseCard key={`added-phase-${String(index)}-${group.title}`} group={group} />
-            ))}
-
-            {movedGroups.map((group, index) => (
-              <MovedPhaseCard key={`moved-phase-${String(index)}-${group.title}`} group={group} />
-            ))}
-
-            {updatedItems.length > 0 ? <UpdatedCard items={updatedItems} /> : null}
-
-            {destructive ? (
-              <Card className="gap-2 rounded-[12px] border border-destructive/30 bg-destructive/5 p-3">
-                <Text className="font-bold text-destructive">
-                  Destructive change: {proposal.changes.removed.length}{" "}
-                  {proposal.changes.removed.length === 1 ? "entity" : "entities"} will be removed
-                </Text>
-                <Button
-                  title={
-                    destructiveAcknowledged ? "Deletion acknowledged" : "Acknowledge deletions"
-                  }
-                  secondary={!destructiveAcknowledged}
-                  onPress={() => {
-                    setDestructiveAcknowledged((current) => !current);
-                  }}
-                />
-              </Card>
-            ) : null}
-
-            {removedGroups.map((group, index) => (
-              <RemovedPhaseCard
-                key={`removed-phase-${String(index)}-${group.title}`}
-                group={group}
-              />
-            ))}
-
-            {error ? <Text className="px-1 text-sm text-destructive">{error}</Text> : null}
+            <ReviewChangeGroups
+              proposal={proposal}
+              addedGroups={addedGroups}
+              movedGroups={movedGroups}
+              updatedItems={updatedItems}
+              removedGroups={removedGroups}
+              destructive={destructive}
+              destructiveAcknowledged={destructiveAcknowledged}
+              onAcknowledge={() => {
+                setDestructiveAcknowledged((current) => !current);
+              }}
+              error={error}
+            />
           </ScrollView>
 
           <View className="flex-row gap-3 border-t border-border bg-card px-4 py-3">
@@ -136,6 +115,127 @@ export function TransformationReviewDialog({
         </View>
       </View>
     </Modal>
+  );
+}
+
+function ReviewChangeGroups({
+  proposal,
+  addedGroups,
+  movedGroups,
+  updatedItems,
+  removedGroups,
+  destructive,
+  destructiveAcknowledged,
+  onAcknowledge,
+  error,
+}: {
+  proposal: ProjectTransformation;
+  addedGroups: AddedGroup[];
+  movedGroups: MovedGroup[];
+  updatedItems: UpdatedItem[];
+  removedGroups: RemovedGroup[];
+  destructive: boolean;
+  destructiveAcknowledged: boolean;
+  onAcknowledge: () => void;
+  error?: string;
+}) {
+  return (
+    <>
+      {addedGroups.map((group, index) => (
+        <AddedPhaseCard key={`added-phase-${String(index)}-${group.title}`} group={group} />
+      ))}
+      {movedGroups.map((group, index) => (
+        <MovedPhaseCard key={`moved-phase-${String(index)}-${group.title}`} group={group} />
+      ))}
+      {updatedItems.length > 0 ? <UpdatedCard items={updatedItems} /> : null}
+      {destructive ? (
+        <Card className="gap-2 rounded-[12px] border border-destructive/30 bg-destructive/5 p-3">
+          <Text className="font-bold text-destructive">
+            {proposal.taskReplacements.length
+              ? `${String(proposal.taskReplacements.length)} original task(s) will be replaced after confirmation`
+              : `Destructive change: ${String(proposal.changes.removed.length)} ${proposal.changes.removed.length === 1 ? "entity" : "entities"} will be removed`}
+          </Text>
+          <Button
+            title={destructiveAcknowledged ? "Deletion acknowledged" : "Acknowledge deletions"}
+            secondary={!destructiveAcknowledged}
+            onPress={onAcknowledge}
+          />
+        </Card>
+      ) : null}
+      {removedGroups.map((group, index) => (
+        <RemovedPhaseCard key={`removed-phase-${String(index)}-${group.title}`} group={group} />
+      ))}
+      {error ? <Text className="px-1 text-sm text-destructive">{error}</Text> : null}
+    </>
+  );
+}
+
+function TransformationOperationDetails({ proposal }: { proposal: ProjectTransformation }) {
+  const dependencyTitle = (id: string) =>
+    proposal.originalProject.tasks.find((task) => task.id === id)?.title ?? id;
+  return (
+    <>
+      {proposal.taskReplacements.map((replacement) => (
+        <Card
+          key={`split-replace-${replacement.originalTaskId}`}
+          className="gap-2 rounded-[12px] border border-amber-300 bg-amber-50 p-3"
+        >
+          <Text className="text-xs font-bold uppercase text-amber-800">SPLIT_REPLACE</Text>
+          <Text className="font-bold text-foreground">
+            {replacement.originalTaskTitle} ({replacement.originalTaskId})
+          </Text>
+          <Text className="text-xs text-muted-foreground">Replaced by</Text>
+          {replacement.replacementTasks.map((task, index) => (
+            <Text key={task.ref} className="text-sm text-foreground">
+              {String(index + 1)}. {task.title} [{task.ref}]
+            </Text>
+          ))}
+          <View className={`${BORDER_BOTTOM_CLASS} my-1`} />
+          <Text className="text-xs text-muted-foreground">
+            Incoming prerequisites to first replacement:{" "}
+            {replacement.dependencyMapping.incoming.map(dependencyTitle).join(", ") || "none"}
+          </Text>
+          <Text className="text-xs text-muted-foreground">
+            Tasks depending on this original now depend on the final replacement:{" "}
+            {replacement.dependencyMapping.outgoing.map(dependencyTitle).join(", ") || "none"}
+          </Text>
+          <Text className="text-xs font-bold text-destructive">
+            The original is removed only after confirmation.
+          </Text>
+        </Card>
+      ))}
+      {proposal.orderingChanges.length > 0 ? <OrderingChanges proposal={proposal} /> : null}
+      {proposal.dependencyChanges.length > 0 ? <DependencyChanges proposal={proposal} /> : null}
+    </>
+  );
+}
+
+function OrderingChanges({ proposal }: { proposal: ProjectTransformation }) {
+  return (
+    <Card className="gap-2 rounded-[12px] p-3">
+      <Text className="text-xs font-bold uppercase text-primary">Ordering changes</Text>
+      {proposal.orderingChanges.map((change) => (
+        <Text key={`${change.entityType}-${change.entityId}`} className="text-sm">
+          {change.entityTitle}: position {String(change.fromPosition)} to{" "}
+          {String(change.toPosition)}
+          {change.phaseName ? ` in ${change.phaseName}` : ""}
+        </Text>
+      ))}
+    </Card>
+  );
+}
+
+function DependencyChanges({ proposal }: { proposal: ProjectTransformation }) {
+  return (
+    <Card className="gap-2 rounded-[12px] p-3">
+      <Text className="text-xs font-bold uppercase text-primary">Dependency changes</Text>
+      {proposal.dependencyChanges.map((change, index) => (
+        <Text key={`${change.action}-${String(index)}`} className="text-sm">
+          {change.action === "ADDED" ? "Added" : "Removed"}: {change.taskTitle} depends on{" "}
+          {change.dependsOnTitle}
+        </Text>
+      ))}
+    </Card>
   );
 }
 

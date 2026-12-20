@@ -16,6 +16,7 @@ export async function generatePlaygroundText(c: Context<AppEnv>) {
   const provider = createGeminiProvider({
     apiKey: c.env.GEMINI_API_KEY,
     model: c.env.GEMINI_MODEL,
+    debug: c.env.AI_DEBUG_ENABLED === "true",
     onAttempt: observeInference(userId, "playground"),
   });
   const result = await createAiPlaygroundService(provider).generate(input);

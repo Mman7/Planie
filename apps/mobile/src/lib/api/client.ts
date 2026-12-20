@@ -28,27 +28,6 @@ const errorEnvelope = z.object({
 });
 const successEnvelope = z.object({ success: z.literal(true), data: z.unknown() });
 
-function logResponseValidationFailure(
-  response: Response,
-  payload: unknown,
-  envelope: ReturnType<typeof successEnvelope.safeParse>,
-  data: ReturnType<z.ZodType["safeParse"]>,
-) {
-  if (!__DEV__) return;
-  console.error("[API response validation failed]", {
-    status: response.status,
-    payload,
-    envelopeIssues: envelope.success ? undefined : envelope.error.issues,
-    dataIssues: data.success
-      ? undefined
-      : data.error.issues.map((issue) => ({
-          path: issue.path.join("."),
-          code: issue.code,
-          message: issue.message,
-        })),
-  });
-}
-
 function requestUrl(path: `/api/${string}`) {
   try {
     const origin = getApiOrigin();
@@ -87,7 +66,6 @@ function decodeResponse<T>(response: Response, payload: unknown, schema: z.ZodTy
   const envelope = successEnvelope.safeParse(payload);
   const data = schema.safeParse(envelope.data?.data);
   if ((!envelope.success && response.status !== 204) || !data.success) {
-    logResponseValidationFailure(response, payload, envelope, data);
     throw new ApiError(
       "response",
       "The Planie API returned an unexpected response.",

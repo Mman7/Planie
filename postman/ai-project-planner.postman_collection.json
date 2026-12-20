@@ -9,7 +9,7 @@
                     "description": "",
                     "item": [
                         {
-                            "id": "b39b4466-c94a-44fb-89d1-100554a0760e",
+                            "id": "56cff7e5-48a8-49f1-8904-ee2a4d9a47bf",
                             "name": "Health check",
                             "request": {
                                 "name": "Health check",
@@ -31,7 +31,7 @@
                             },
                             "response": [
                                 {
-                                    "id": "030df59e-a56d-4c8b-9282-f1573aec2a30",
+                                    "id": "497ca8c2-433e-4eab-bf29-d4468eef37c5",
                                     "name": "API and database are healthy",
                                     "originalRequest": {
                                         "url": {
@@ -71,7 +71,7 @@
                             "description": "",
                             "item": [
                                 {
-                                    "id": "ffd50ff6-92d5-4972-a405-4ba8651300b5",
+                                    "id": "12ff63aa-b19b-4db7-84c3-380679021b06",
                                     "name": "Get current user",
                                     "request": {
                                         "name": "Get current user",
@@ -90,11 +90,19 @@
                                         },
                                         "method": "GET",
                                         "body": {},
-                                        "auth": null
+                                        "auth": null,
+                                        "header": [
+                                            {
+                                                "key": "Cookie",
+                                                "value": "{{sessionCookie}}",
+                                                "type": "text",
+                                                "disabled": false
+                                            }
+                                        ]
                                     },
                                     "response": [
                                         {
-                                            "id": "5d0fe651-d0f7-46c4-9b13-1b1736d9bd1c",
+                                            "id": "b575614b-6634-48dd-b0ec-4eedb1d8b362",
                                             "name": "Current user",
                                             "originalRequest": {
                                                 "url": {
@@ -127,71 +135,306 @@
                             ]
                         },
                         {
-                            "name": "{authPath}",
+                            "name": "sign-up",
                             "description": "",
                             "item": [
                                 {
-                                    "id": "391d6059-9cc7-4a91-976f-9d498f1a4ea0",
-                                    "name": "Better Auth GET endpoint",
-                                    "request": {
-                                        "name": "Better Auth GET endpoint",
-                                        "description": {},
-                                        "url": {
-                                            "path": [
-                                                "api",
-                                                "auth",
-                                                ":authPath"
-                                            ],
-                                            "host": [
-                                                "{{baseUrl}}"
-                                            ],
-                                            "query": [],
-                                            "variable": [
-                                                {
-                                                    "type": "any",
-                                                    "value": "<string>",
-                                                    "key": "authPath",
-                                                    "disabled": false,
-                                                    "description": {
-                                                        "content": "(Required) ",
-                                                        "type": "text/plain"
-                                                    }
-                                                }
-                                            ]
-                                        },
-                                        "method": "GET",
-                                        "body": {},
-                                        "auth": null
-                                    },
-                                    "response": [
+                                    "name": "email",
+                                    "description": "",
+                                    "item": [
                                         {
-                                            "id": "f916110d-a32b-4cf0-89a7-439e3635b5ae",
-                                            "name": "Authentication response",
-                                            "originalRequest": {
+                                            "id": "5bc44e79-0906-4ada-ae7a-48e363a568ca",
+                                            "name": "Register with email",
+                                            "request": {
+                                                "name": "Register with email",
+                                                "description": {},
                                                 "url": {
                                                     "path": [
                                                         "api",
                                                         "auth",
-                                                        ":authPath"
+                                                        "sign-up",
+                                                        "email"
                                                     ],
                                                     "host": [
                                                         "{{baseUrl}}"
                                                     ],
                                                     "query": [],
-                                                    "variable": [
-                                                        {
-                                                            "disabled": false,
-                                                            "description": {
-                                                                "content": "(Required) ",
-                                                                "type": "text/plain"
-                                                            },
-                                                            "type": "any",
-                                                            "value": "<string>",
-                                                            "key": "authPath"
-                                                        }
-                                                    ]
+                                                    "variable": []
                                                 },
-                                                "method": "GET",
+                                                "header": [
+                                                    {
+                                                        "key": "Content-Type",
+                                                        "value": "application/json"
+                                                    },
+                                                    {
+                                                        "key": "Origin",
+                                                        "value": "{{authOrigin}}",
+                                                        "type": "text"
+                                                    }
+                                                ],
+                                                "method": "POST",
+                                                "body": {
+                                                    "mode": "raw",
+                                                    "raw": "{\n  \"name\": \"Demo Planner\",\n  \"email\": \"demo@ai-project-planner.local\",\n  \"password\": \"DemoPlanner123!\"\n}",
+                                                    "options": {
+                                                        "raw": {
+                                                            "language": "json"
+                                                        }
+                                                    }
+                                                },
+                                                "auth": null
+                                            },
+                                            "response": [
+                                                {
+                                                    "id": "ea5358dc-489a-4653-9793-72f52a868666",
+                                                    "name": "Account registered and session created",
+                                                    "originalRequest": {
+                                                        "url": {
+                                                            "path": [
+                                                                "api",
+                                                                "auth",
+                                                                "sign-up",
+                                                                "email"
+                                                            ],
+                                                            "host": [
+                                                                "{{baseUrl}}"
+                                                            ],
+                                                            "query": [],
+                                                            "variable": []
+                                                        },
+                                                        "header": [
+                                                            {
+                                                                "key": "Content-Type",
+                                                                "value": "application/json"
+                                                            }
+                                                        ],
+                                                        "method": "POST",
+                                                        "body": {
+                                                            "mode": "raw",
+                                                            "raw": "{\n  \"name\": \"<string>\",\n  \"email\": \"<email>\",\n  \"password\": \"<string>\"\n}",
+                                                            "options": {
+                                                                "raw": {
+                                                                    "headerFamily": "json",
+                                                                    "language": "json"
+                                                                }
+                                                            }
+                                                        }
+                                                    },
+                                                    "status": "OK",
+                                                    "code": 200,
+                                                    "header": [],
+                                                    "cookie": [],
+                                                    "_postman_previewlanguage": "text"
+                                                }
+                                            ],
+                                            "event": [
+                                                {
+                                                    "listen": "test",
+                                                    "script": {
+                                                        "type": "text/javascript",
+                                                        "exec": [
+                                                            "const headers = pm.response.headers.all().filter((header) => header.key.toLowerCase() === \"set-cookie\");",
+                                                            "let cookiePair = \"\";",
+                                                            "for (const header of headers) {",
+                                                            "  const match = header.value.match(/((?:__Secure-|__Host-)?better-auth\\.session_token=[^;,\\s]+)/i);",
+                                                            "  if (match) { cookiePair = match[1]; break; }",
+                                                            "}",
+                                                            "if (cookiePair) {",
+                                                            "  pm.collectionVariables.set(\"sessionCookie\", cookiePair);",
+                                                            "} else {",
+                                                            "  console.warn(\"No session cookie found. Set sessionCookie to the full cookie name=value pair from the response Cookies tab.\");",
+                                                            "}"
+                                                        ]
+                                                    }
+                                                }
+                                            ],
+                                            "protocolProfileBehavior": {
+                                                "disableBodyPruning": true
+                                            }
+                                        }
+                                    ]
+                                }
+                            ]
+                        },
+                        {
+                            "name": "sign-in",
+                            "description": "",
+                            "item": [
+                                {
+                                    "name": "email",
+                                    "description": "",
+                                    "item": [
+                                        {
+                                            "id": "dede499d-866f-4766-896b-d766b9e9650f",
+                                            "name": "Login with email",
+                                            "request": {
+                                                "name": "Login with email",
+                                                "description": {},
+                                                "url": {
+                                                    "path": [
+                                                        "api",
+                                                        "auth",
+                                                        "sign-in",
+                                                        "email"
+                                                    ],
+                                                    "host": [
+                                                        "{{baseUrl}}"
+                                                    ],
+                                                    "query": [],
+                                                    "variable": []
+                                                },
+                                                "header": [
+                                                    {
+                                                        "key": "Content-Type",
+                                                        "value": "application/json"
+                                                    },
+                                                    {
+                                                        "key": "Origin",
+                                                        "value": "{{authOrigin}}",
+                                                        "type": "text"
+                                                    }
+                                                ],
+                                                "method": "POST",
+                                                "body": {
+                                                    "mode": "raw",
+                                                    "raw": "{\n  \"email\": \"demo@ai-project-planner.local\",\n  \"password\": \"DemoPlanner123!\"\n}",
+                                                    "options": {
+                                                        "raw": {
+                                                            "language": "json"
+                                                        }
+                                                    }
+                                                },
+                                                "auth": null
+                                            },
+                                            "response": [
+                                                {
+                                                    "id": "6d0cdf0b-ebe6-4eae-be10-c7c15560c3ef",
+                                                    "name": "Session created",
+                                                    "originalRequest": {
+                                                        "url": {
+                                                            "path": [
+                                                                "api",
+                                                                "auth",
+                                                                "sign-in",
+                                                                "email"
+                                                            ],
+                                                            "host": [
+                                                                "{{baseUrl}}"
+                                                            ],
+                                                            "query": [],
+                                                            "variable": []
+                                                        },
+                                                        "header": [
+                                                            {
+                                                                "key": "Content-Type",
+                                                                "value": "application/json"
+                                                            }
+                                                        ],
+                                                        "method": "POST",
+                                                        "body": {
+                                                            "mode": "raw",
+                                                            "raw": "{\n  \"email\": \"<email>\",\n  \"password\": \"<string>\"\n}",
+                                                            "options": {
+                                                                "raw": {
+                                                                    "headerFamily": "json",
+                                                                    "language": "json"
+                                                                }
+                                                            }
+                                                        }
+                                                    },
+                                                    "status": "OK",
+                                                    "code": 200,
+                                                    "header": [],
+                                                    "cookie": [],
+                                                    "_postman_previewlanguage": "text"
+                                                }
+                                            ],
+                                            "event": [
+                                                {
+                                                    "listen": "test",
+                                                    "script": {
+                                                        "type": "text/javascript",
+                                                        "exec": [
+                                                            "const headers = pm.response.headers.all().filter((header) => header.key.toLowerCase() === \"set-cookie\");",
+                                                            "let cookiePair = \"\";",
+                                                            "for (const header of headers) {",
+                                                            "  const match = header.value.match(/((?:__Secure-|__Host-)?better-auth\\.session_token=[^;,\\s]+)/i);",
+                                                            "  if (match) { cookiePair = match[1]; break; }",
+                                                            "}",
+                                                            "if (cookiePair) {",
+                                                            "  pm.collectionVariables.set(\"sessionCookie\", cookiePair);",
+                                                            "} else {",
+                                                            "  console.warn(\"No session cookie found. Set sessionCookie to the full cookie name=value pair from the response Cookies tab.\");",
+                                                            "}"
+                                                        ]
+                                                    }
+                                                }
+                                            ],
+                                            "protocolProfileBehavior": {
+                                                "disableBodyPruning": true
+                                            }
+                                        }
+                                    ]
+                                }
+                            ]
+                        },
+                        {
+                            "name": "sign-out",
+                            "description": "",
+                            "item": [
+                                {
+                                    "id": "149db8cd-7800-4949-a92d-27f4e07b8265",
+                                    "name": "Logout",
+                                    "request": {
+                                        "name": "Logout",
+                                        "description": {},
+                                        "url": {
+                                            "path": [
+                                                "api",
+                                                "auth",
+                                                "sign-out"
+                                            ],
+                                            "host": [
+                                                "{{baseUrl}}"
+                                            ],
+                                            "query": [],
+                                            "variable": []
+                                        },
+                                        "method": "POST",
+                                        "body": {},
+                                        "auth": null,
+                                        "header": [
+                                            {
+                                                "key": "Cookie",
+                                                "value": "{{sessionCookie}}",
+                                                "type": "text",
+                                                "disabled": false
+                                            },
+                                            {
+                                                "key": "Origin",
+                                                "value": "{{authOrigin}}",
+                                                "type": "text"
+                                            }
+                                        ]
+                                    },
+                                    "response": [
+                                        {
+                                            "id": "06f53e4b-8704-4067-aceb-09509601d77a",
+                                            "name": "Session ended",
+                                            "originalRequest": {
+                                                "url": {
+                                                    "path": [
+                                                        "api",
+                                                        "auth",
+                                                        "sign-out"
+                                                    ],
+                                                    "host": [
+                                                        "{{baseUrl}}"
+                                                    ],
+                                                    "query": [],
+                                                    "variable": []
+                                                },
+                                                "method": "POST",
                                                 "body": {}
                                             },
                                             "status": "OK",
@@ -201,73 +444,75 @@
                                             "_postman_previewlanguage": "text"
                                         }
                                     ],
-                                    "event": [],
+                                    "event": [
+                                        {
+                                            "listen": "test",
+                                            "script": {
+                                                "type": "text/javascript",
+                                                "exec": [
+                                                    "if (pm.response.code >= 200 && pm.response.code < 300) pm.collectionVariables.unset(\"sessionCookie\");"
+                                                ]
+                                            }
+                                        }
+                                    ],
                                     "protocolProfileBehavior": {
                                         "disableBodyPruning": true
                                     }
-                                },
+                                }
+                            ]
+                        },
+                        {
+                            "name": "get-session",
+                            "description": "",
+                            "item": [
                                 {
-                                    "id": "2654d851-365d-4ea0-89b6-9c82430bf025",
-                                    "name": "Better Auth POST endpoint",
+                                    "id": "b84f1bde-5bc3-4dda-983a-1fbd525c240f",
+                                    "name": "Get current session",
                                     "request": {
-                                        "name": "Better Auth POST endpoint",
+                                        "name": "Get current session",
                                         "description": {},
                                         "url": {
                                             "path": [
                                                 "api",
                                                 "auth",
-                                                ":authPath"
+                                                "get-session"
                                             ],
                                             "host": [
                                                 "{{baseUrl}}"
                                             ],
                                             "query": [],
-                                            "variable": [
-                                                {
-                                                    "type": "any",
-                                                    "value": "<string>",
-                                                    "key": "authPath",
-                                                    "disabled": false,
-                                                    "description": {
-                                                        "content": "(Required) ",
-                                                        "type": "text/plain"
-                                                    }
-                                                }
-                                            ]
+                                            "variable": []
                                         },
-                                        "method": "POST",
+                                        "method": "GET",
                                         "body": {},
-                                        "auth": null
+                                        "auth": null,
+                                        "header": [
+                                            {
+                                                "key": "Cookie",
+                                                "value": "{{sessionCookie}}",
+                                                "type": "text",
+                                                "disabled": false
+                                            }
+                                        ]
                                     },
                                     "response": [
                                         {
-                                            "id": "dc3b23e1-0af8-47f4-ac4d-00861c4bb037",
-                                            "name": "Authentication response",
+                                            "id": "0d24dddc-f7f5-44d2-9f17-ac86768ef520",
+                                            "name": "Current session",
                                             "originalRequest": {
                                                 "url": {
                                                     "path": [
                                                         "api",
                                                         "auth",
-                                                        ":authPath"
+                                                        "get-session"
                                                     ],
                                                     "host": [
                                                         "{{baseUrl}}"
                                                     ],
                                                     "query": [],
-                                                    "variable": [
-                                                        {
-                                                            "disabled": false,
-                                                            "description": {
-                                                                "content": "(Required) ",
-                                                                "type": "text/plain"
-                                                            },
-                                                            "type": "any",
-                                                            "value": "<string>",
-                                                            "key": "authPath"
-                                                        }
-                                                    ]
+                                                    "variable": []
                                                 },
-                                                "method": "POST",
+                                                "method": "GET",
                                                 "body": {}
                                             },
                                             "status": "OK",
@@ -291,7 +536,7 @@
                     "description": "",
                     "item": [
                         {
-                            "id": "17ad71ee-291f-4c1a-9754-bf059a63f7a9",
+                            "id": "ef2fca41-59ca-46a7-932a-a61db304a89e",
                             "name": "List projects",
                             "request": {
                                 "name": "List projects",
@@ -309,11 +554,19 @@
                                 },
                                 "method": "GET",
                                 "body": {},
-                                "auth": null
+                                "auth": null,
+                                "header": [
+                                    {
+                                        "key": "Cookie",
+                                        "value": "{{sessionCookie}}",
+                                        "type": "text",
+                                        "disabled": false
+                                    }
+                                ]
                             },
                             "response": [
                                 {
-                                    "id": "665f5e74-9200-4828-bce6-3c006cfbc8e5",
+                                    "id": "515cedae-fd82-47bc-a75f-eb04f0c11f82",
                                     "name": "Project list",
                                     "originalRequest": {
                                         "url": {
@@ -343,7 +596,7 @@
                             }
                         },
                         {
-                            "id": "54b5ebd3-5db0-4819-862c-ea41b32e303d",
+                            "id": "fc617047-5e0b-42a3-b89b-cddbb467189c",
                             "name": "Create project",
                             "request": {
                                 "name": "Create project",
@@ -363,12 +616,23 @@
                                     {
                                         "key": "Content-Type",
                                         "value": "application/json"
+                                    },
+                                    {
+                                        "key": "Cookie",
+                                        "value": "{{sessionCookie}}",
+                                        "type": "text",
+                                        "disabled": false
+                                    },
+                                    {
+                                        "key": "Origin",
+                                        "value": "{{authOrigin}}",
+                                        "type": "text"
                                     }
                                 ],
                                 "method": "POST",
                                 "body": {
                                     "mode": "raw",
-                                    "raw": "{\n  \"name\": \"<string>\",\n  \"description\": \"<string>\",\n  \"priority\": \"LOW\"\n}",
+                                    "raw": "{\n  \"name\": \"<string>\",\n  \"description\": \"<string>\",\n  \"priority\": \"MEDIUM\"\n}",
                                     "options": {
                                         "raw": {
                                             "headerFamily": "json",
@@ -380,7 +644,7 @@
                             },
                             "response": [
                                 {
-                                    "id": "b0a75101-f867-4dcb-90ec-dcc850f9a67e",
+                                    "id": "f0653e05-97b7-4f6e-b5e7-9ab61961eb7c",
                                     "name": "Project created",
                                     "originalRequest": {
                                         "url": {
@@ -403,7 +667,7 @@
                                         "method": "POST",
                                         "body": {
                                             "mode": "raw",
-                                            "raw": "{\n  \"name\": \"<string>\",\n  \"description\": \"<string>\",\n  \"priority\": \"LOW\"\n}",
+                                            "raw": "{\n  \"name\": \"<string>\",\n  \"description\": \"<string>\",\n  \"priority\": \"MEDIUM\"\n}",
                                             "options": {
                                                 "raw": {
                                                     "headerFamily": "json",
@@ -429,7 +693,7 @@
                             "description": "",
                             "item": [
                                 {
-                                    "id": "29fbc236-4ba0-4b3c-93b5-bd89a4b74d3d",
+                                    "id": "8c8bfe6d-04fc-47e7-9192-edd1f2672860",
                                     "name": "Get project",
                                     "request": {
                                         "name": "Get project",
@@ -459,11 +723,19 @@
                                         },
                                         "method": "GET",
                                         "body": {},
-                                        "auth": null
+                                        "auth": null,
+                                        "header": [
+                                            {
+                                                "key": "Cookie",
+                                                "value": "{{sessionCookie}}",
+                                                "type": "text",
+                                                "disabled": false
+                                            }
+                                        ]
                                     },
                                     "response": [
                                         {
-                                            "id": "6fd4133f-7686-4ae1-a3f6-21a3a0c238a1",
+                                            "id": "3d48b7db-0dad-488f-960a-b75922507792",
                                             "name": "Project details",
                                             "originalRequest": {
                                                 "url": {
@@ -505,7 +777,7 @@
                                     }
                                 },
                                 {
-                                    "id": "cd4022d2-8084-4037-b480-974d8db7f355",
+                                    "id": "a3efb1c6-2f5d-4903-a2e0-87561f944970",
                                     "name": "Update project",
                                     "request": {
                                         "name": "Update project",
@@ -537,6 +809,17 @@
                                             {
                                                 "key": "Content-Type",
                                                 "value": "application/json"
+                                            },
+                                            {
+                                                "key": "Cookie",
+                                                "value": "{{sessionCookie}}",
+                                                "type": "text",
+                                                "disabled": false
+                                            },
+                                            {
+                                                "key": "Origin",
+                                                "value": "{{authOrigin}}",
+                                                "type": "text"
                                             }
                                         ],
                                         "method": "PATCH",
@@ -554,7 +837,7 @@
                                     },
                                     "response": [
                                         {
-                                            "id": "7f80ed91-d51e-4af7-a754-0f6cd626223e",
+                                            "id": "35a1f52e-e9fc-468f-a361-9763980ad2db",
                                             "name": "Project updated",
                                             "originalRequest": {
                                                 "url": {
@@ -611,7 +894,7 @@
                                     }
                                 },
                                 {
-                                    "id": "54a56e89-afcf-4641-ab97-d57a699f1bce",
+                                    "id": "adb5e507-d377-48f0-ae72-cc7dd808e464",
                                     "name": "Delete project",
                                     "request": {
                                         "name": "Delete project",
@@ -641,11 +924,24 @@
                                         },
                                         "method": "DELETE",
                                         "body": {},
-                                        "auth": null
+                                        "auth": null,
+                                        "header": [
+                                            {
+                                                "key": "Cookie",
+                                                "value": "{{sessionCookie}}",
+                                                "type": "text",
+                                                "disabled": false
+                                            },
+                                            {
+                                                "key": "Origin",
+                                                "value": "{{authOrigin}}",
+                                                "type": "text"
+                                            }
+                                        ]
                                     },
                                     "response": [
                                         {
-                                            "id": "1209ee97-9c1f-4f3f-86e7-c559b61ba330",
+                                            "id": "2fe045c3-2564-4177-b43a-6b8b5150b9da",
                                             "name": "Project deleted",
                                             "originalRequest": {
                                                 "url": {
@@ -695,7 +991,7 @@
                                             "description": "",
                                             "item": [
                                                 {
-                                                    "id": "aadb3e18-6d5e-40a7-be99-e177f0944255",
+                                                    "id": "067dc4cc-1774-4976-8994-8bc6f850575d",
                                                     "name": "Generate project transformation proposal",
                                                     "request": {
                                                         "name": "Generate project transformation proposal",
@@ -729,6 +1025,17 @@
                                                             {
                                                                 "key": "Content-Type",
                                                                 "value": "application/json"
+                                                            },
+                                                            {
+                                                                "key": "Cookie",
+                                                                "value": "{{sessionCookie}}",
+                                                                "type": "text",
+                                                                "disabled": false
+                                                            },
+                                                            {
+                                                                "key": "Origin",
+                                                                "value": "{{authOrigin}}",
+                                                                "type": "text"
                                                             }
                                                         ],
                                                         "method": "POST",
@@ -746,7 +1053,7 @@
                                                     },
                                                     "response": [
                                                         {
-                                                            "id": "124918a0-8ba3-4eae-a0cb-314f85de5217",
+                                                            "id": "61994afb-9e67-4d76-b08a-4eaea1c9c0e3",
                                                             "name": "Transformation proposal",
                                                             "originalRequest": {
                                                                 "url": {
@@ -809,7 +1116,7 @@
                                                     "description": "",
                                                     "item": [
                                                         {
-                                                            "id": "98ab88ed-c828-4822-bb43-6e590d8c7059",
+                                                            "id": "ecd53b5a-e512-424f-8bd9-45587000f619",
                                                             "name": "Confirm project transformation proposal",
                                                             "request": {
                                                                 "name": "Confirm project transformation proposal",
@@ -844,6 +1151,17 @@
                                                                     {
                                                                         "key": "Content-Type",
                                                                         "value": "application/json"
+                                                                    },
+                                                                    {
+                                                                        "key": "Cookie",
+                                                                        "value": "{{sessionCookie}}",
+                                                                        "type": "text",
+                                                                        "disabled": false
+                                                                    },
+                                                                    {
+                                                                        "key": "Origin",
+                                                                        "value": "{{authOrigin}}",
+                                                                        "type": "text"
                                                                     }
                                                                 ],
                                                                 "method": "POST",
@@ -861,7 +1179,7 @@
                                                             },
                                                             "response": [
                                                                 {
-                                                                    "id": "e8e48a7f-4f3f-4b7f-9a39-29f584035c38",
+                                                                    "id": "c0502322-6c75-429a-a595-9b4c9d9511c8",
                                                                     "name": "Transformation applied",
                                                                     "originalRequest": {
                                                                         "url": {
@@ -927,7 +1245,7 @@
                                                     "description": "",
                                                     "item": [
                                                         {
-                                                            "id": "44f22688-d370-4e8a-b6e1-8c34aabdd5ff",
+                                                            "id": "60ea66ae-9af6-4570-a613-074550022989",
                                                             "name": "Reject project transformation proposal",
                                                             "request": {
                                                                 "name": "Reject project transformation proposal",
@@ -962,6 +1280,17 @@
                                                                     {
                                                                         "key": "Content-Type",
                                                                         "value": "application/json"
+                                                                    },
+                                                                    {
+                                                                        "key": "Cookie",
+                                                                        "value": "{{sessionCookie}}",
+                                                                        "type": "text",
+                                                                        "disabled": false
+                                                                    },
+                                                                    {
+                                                                        "key": "Origin",
+                                                                        "value": "{{authOrigin}}",
+                                                                        "type": "text"
                                                                     }
                                                                 ],
                                                                 "method": "POST",
@@ -979,7 +1308,7 @@
                                                             },
                                                             "response": [
                                                                 {
-                                                                    "id": "8133e1ee-3617-40d3-b241-92216ccf9ea2",
+                                                                    "id": "89841ec4-48b6-4639-9ac8-5ea6ff4ae7e8",
                                                                     "name": "Transformation rejected",
                                                                     "originalRequest": {
                                                                         "url": {
@@ -1049,7 +1378,7 @@
                                     "description": "",
                                     "item": [
                                         {
-                                            "id": "c92f5c39-7d7a-4e4b-bfb1-677fbe7f6b9c",
+                                            "id": "f3114195-dcf9-4ce2-bf51-7b5336800de2",
                                             "name": "Get project plan",
                                             "request": {
                                                 "name": "Get project plan",
@@ -1080,11 +1409,19 @@
                                                 },
                                                 "method": "GET",
                                                 "body": {},
-                                                "auth": null
+                                                "auth": null,
+                                                "header": [
+                                                    {
+                                                        "key": "Cookie",
+                                                        "value": "{{sessionCookie}}",
+                                                        "type": "text",
+                                                        "disabled": false
+                                                    }
+                                                ]
                                             },
                                             "response": [
                                                 {
-                                                    "id": "6b9ddb2a-17a8-4c97-b16c-9e627a8219c6",
+                                                    "id": "bbe3e38d-44b5-416c-99e5-5d0f596cff99",
                                                     "name": "Project phases",
                                                     "originalRequest": {
                                                         "url": {
@@ -1133,7 +1470,7 @@
                                     "description": "",
                                     "item": [
                                         {
-                                            "id": "67cc657e-83f9-4f9a-975d-8a02d175693d",
+                                            "id": "08d62a1b-47ec-4ec1-a72f-a565178a1037",
                                             "name": "List phases",
                                             "request": {
                                                 "name": "List phases",
@@ -1164,11 +1501,19 @@
                                                 },
                                                 "method": "GET",
                                                 "body": {},
-                                                "auth": null
+                                                "auth": null,
+                                                "header": [
+                                                    {
+                                                        "key": "Cookie",
+                                                        "value": "{{sessionCookie}}",
+                                                        "type": "text",
+                                                        "disabled": false
+                                                    }
+                                                ]
                                             },
                                             "response": [
                                                 {
-                                                    "id": "bf86f776-b76c-4fbc-996d-46de1737d264",
+                                                    "id": "5789aa75-dfc3-4486-bea0-c0be490f5dad",
                                                     "name": "Phases",
                                                     "originalRequest": {
                                                         "url": {
@@ -1211,7 +1556,7 @@
                                             }
                                         },
                                         {
-                                            "id": "d2ab2b47-9d06-4100-99f0-2af20494f720",
+                                            "id": "963efd75-0057-4d56-8b10-123df685030a",
                                             "name": "Create phase",
                                             "request": {
                                                 "name": "Create phase",
@@ -1244,6 +1589,17 @@
                                                     {
                                                         "key": "Content-Type",
                                                         "value": "application/json"
+                                                    },
+                                                    {
+                                                        "key": "Cookie",
+                                                        "value": "{{sessionCookie}}",
+                                                        "type": "text",
+                                                        "disabled": false
+                                                    },
+                                                    {
+                                                        "key": "Origin",
+                                                        "value": "{{authOrigin}}",
+                                                        "type": "text"
                                                     }
                                                 ],
                                                 "method": "POST",
@@ -1261,7 +1617,7 @@
                                             },
                                             "response": [
                                                 {
-                                                    "id": "46325203-3c0e-4235-930a-8a2823145a78",
+                                                    "id": "ecf4ed8e-d277-4ded-aa43-dc1a4b29b70a",
                                                     "name": "Phase created",
                                                     "originalRequest": {
                                                         "url": {
@@ -1323,7 +1679,7 @@
                                             "description": "",
                                             "item": [
                                                 {
-                                                    "id": "7235cc51-c052-4ed9-9323-dcc17210ead8",
+                                                    "id": "c99e7aa7-7d6d-4db5-973d-714529d46515",
                                                     "name": "Reorder phases",
                                                     "request": {
                                                         "name": "Reorder phases",
@@ -1355,11 +1711,24 @@
                                                         },
                                                         "method": "PATCH",
                                                         "body": {},
-                                                        "auth": null
+                                                        "auth": null,
+                                                        "header": [
+                                                            {
+                                                                "key": "Cookie",
+                                                                "value": "{{sessionCookie}}",
+                                                                "type": "text",
+                                                                "disabled": false
+                                                            },
+                                                            {
+                                                                "key": "Origin",
+                                                                "value": "{{authOrigin}}",
+                                                                "type": "text"
+                                                            }
+                                                        ]
                                                     },
                                                     "response": [
                                                         {
-                                                            "id": "55fa70b1-2364-438e-8776-ef3ca0b8b2c9",
+                                                            "id": "8b6a3c8c-1d16-4cbb-b482-ec2fc33d51f8",
                                                             "name": "Phases reordered",
                                                             "originalRequest": {
                                                                 "url": {
@@ -1409,7 +1778,7 @@
                                             "description": "",
                                             "item": [
                                                 {
-                                                    "id": "69632e95-1a8d-4159-aeff-3a243a5b293e",
+                                                    "id": "e6ba9aeb-bba1-453f-abdf-b2bb4069fa49",
                                                     "name": "Get phase",
                                                     "request": {
                                                         "name": "Get phase",
@@ -1451,11 +1820,19 @@
                                                         },
                                                         "method": "GET",
                                                         "body": {},
-                                                        "auth": null
+                                                        "auth": null,
+                                                        "header": [
+                                                            {
+                                                                "key": "Cookie",
+                                                                "value": "{{sessionCookie}}",
+                                                                "type": "text",
+                                                                "disabled": false
+                                                            }
+                                                        ]
                                                     },
                                                     "response": [
                                                         {
-                                                            "id": "9e66825d-021a-4dfe-a59e-40baeaa79ee3",
+                                                            "id": "615b34f7-a130-4fb1-901f-5af41d786e7e",
                                                             "name": "Phase",
                                                             "originalRequest": {
                                                                 "url": {
@@ -1509,7 +1886,7 @@
                                                     }
                                                 },
                                                 {
-                                                    "id": "e2a8fd92-ab5c-44de-93d5-8fb428827fdd",
+                                                    "id": "7a9939ed-d9ba-4785-8929-87a3da5d99ca",
                                                     "name": "Update phase",
                                                     "request": {
                                                         "name": "Update phase",
@@ -1551,11 +1928,24 @@
                                                         },
                                                         "method": "PATCH",
                                                         "body": {},
-                                                        "auth": null
+                                                        "auth": null,
+                                                        "header": [
+                                                            {
+                                                                "key": "Cookie",
+                                                                "value": "{{sessionCookie}}",
+                                                                "type": "text",
+                                                                "disabled": false
+                                                            },
+                                                            {
+                                                                "key": "Origin",
+                                                                "value": "{{authOrigin}}",
+                                                                "type": "text"
+                                                            }
+                                                        ]
                                                     },
                                                     "response": [
                                                         {
-                                                            "id": "40569021-0432-40d2-b7b0-09953a214cda",
+                                                            "id": "a7762dda-9e4e-4780-868f-5f9e132b0857",
                                                             "name": "Phase updated",
                                                             "originalRequest": {
                                                                 "url": {
@@ -1609,7 +1999,7 @@
                                                     }
                                                 },
                                                 {
-                                                    "id": "e3fb37bf-7922-4cda-9d57-b1dcb1d6d8b1",
+                                                    "id": "824569ff-013b-49fe-8b1b-801a620f225d",
                                                     "name": "Delete phase",
                                                     "request": {
                                                         "name": "Delete phase",
@@ -1651,11 +2041,24 @@
                                                         },
                                                         "method": "DELETE",
                                                         "body": {},
-                                                        "auth": null
+                                                        "auth": null,
+                                                        "header": [
+                                                            {
+                                                                "key": "Cookie",
+                                                                "value": "{{sessionCookie}}",
+                                                                "type": "text",
+                                                                "disabled": false
+                                                            },
+                                                            {
+                                                                "key": "Origin",
+                                                                "value": "{{authOrigin}}",
+                                                                "type": "text"
+                                                            }
+                                                        ]
                                                     },
                                                     "response": [
                                                         {
-                                                            "id": "faf9e026-b31d-4eb0-a4e8-39247289b00e",
+                                                            "id": "4ea64993-3d9f-4e1e-a4dc-02e461d345cc",
                                                             "name": "Phase deleted",
                                                             "originalRequest": {
                                                                 "url": {
@@ -1717,7 +2120,7 @@
                                     "description": "",
                                     "item": [
                                         {
-                                            "id": "858e8879-226c-467d-9037-e6dbfdd986eb",
+                                            "id": "36dbb847-48be-449c-8409-27dc21522f32",
                                             "name": "List tasks",
                                             "request": {
                                                 "name": "List tasks",
@@ -1748,11 +2151,19 @@
                                                 },
                                                 "method": "GET",
                                                 "body": {},
-                                                "auth": null
+                                                "auth": null,
+                                                "header": [
+                                                    {
+                                                        "key": "Cookie",
+                                                        "value": "{{sessionCookie}}",
+                                                        "type": "text",
+                                                        "disabled": false
+                                                    }
+                                                ]
                                             },
                                             "response": [
                                                 {
-                                                    "id": "b7c90053-09ed-4a32-bb94-1b14b0aff469",
+                                                    "id": "90cab7e9-f229-4284-b900-b32e3fcea3e6",
                                                     "name": "Tasks",
                                                     "originalRequest": {
                                                         "url": {
@@ -1795,7 +2206,7 @@
                                             }
                                         },
                                         {
-                                            "id": "847a7f76-04ba-4fb4-a730-f28c633127cb",
+                                            "id": "82355d2f-f320-4672-b3a0-a6fa4bdae773",
                                             "name": "Create task",
                                             "request": {
                                                 "name": "Create task",
@@ -1828,12 +2239,23 @@
                                                     {
                                                         "key": "Content-Type",
                                                         "value": "application/json"
+                                                    },
+                                                    {
+                                                        "key": "Cookie",
+                                                        "value": "{{sessionCookie}}",
+                                                        "type": "text",
+                                                        "disabled": false
+                                                    },
+                                                    {
+                                                        "key": "Origin",
+                                                        "value": "{{authOrigin}}",
+                                                        "type": "text"
                                                     }
                                                 ],
                                                 "method": "POST",
                                                 "body": {
                                                     "mode": "raw",
-                                                    "raw": "{\n  \"title\": \"<string>\",\n  \"priority\": \"URGENT\",\n  \"estimatedMinutes\": \"<integer>\"\n}",
+                                                    "raw": "{\n  \"title\": \"<string>\",\n  \"priority\": \"LOW\",\n  \"estimatedMinutes\": \"<integer>\"\n}",
                                                     "options": {
                                                         "raw": {
                                                             "headerFamily": "json",
@@ -1845,7 +2267,7 @@
                                             },
                                             "response": [
                                                 {
-                                                    "id": "543e129b-b037-4950-8550-87ae21dcff5d",
+                                                    "id": "8832a512-bfdd-4237-9d4f-b6bc7beb4c2b",
                                                     "name": "Task created",
                                                     "originalRequest": {
                                                         "url": {
@@ -1881,7 +2303,7 @@
                                                         "method": "POST",
                                                         "body": {
                                                             "mode": "raw",
-                                                            "raw": "{\n  \"title\": \"<string>\",\n  \"priority\": \"URGENT\",\n  \"estimatedMinutes\": \"<integer>\"\n}",
+                                                            "raw": "{\n  \"title\": \"<string>\",\n  \"priority\": \"LOW\",\n  \"estimatedMinutes\": \"<integer>\"\n}",
                                                             "options": {
                                                                 "raw": {
                                                                     "headerFamily": "json",
@@ -1907,7 +2329,7 @@
                                             "description": "",
                                             "item": [
                                                 {
-                                                    "id": "c2e71d8d-370b-4d0c-9b8d-1aeead7ce57a",
+                                                    "id": "c1d9a1cd-ab02-4d9b-acaa-3b5f2be6bdaf",
                                                     "name": "Reorder tasks",
                                                     "request": {
                                                         "name": "Reorder tasks",
@@ -1939,11 +2361,24 @@
                                                         },
                                                         "method": "PATCH",
                                                         "body": {},
-                                                        "auth": null
+                                                        "auth": null,
+                                                        "header": [
+                                                            {
+                                                                "key": "Cookie",
+                                                                "value": "{{sessionCookie}}",
+                                                                "type": "text",
+                                                                "disabled": false
+                                                            },
+                                                            {
+                                                                "key": "Origin",
+                                                                "value": "{{authOrigin}}",
+                                                                "type": "text"
+                                                            }
+                                                        ]
                                                     },
                                                     "response": [
                                                         {
-                                                            "id": "4afb372d-ec7e-468b-b596-98f283f54d8e",
+                                                            "id": "8d7b6bb5-8812-434c-aca5-e0077ae70567",
                                                             "name": "Tasks reordered",
                                                             "originalRequest": {
                                                                 "url": {
@@ -1993,7 +2428,7 @@
                                             "description": "",
                                             "item": [
                                                 {
-                                                    "id": "8188f558-9e9b-45a6-a823-46b481821cd0",
+                                                    "id": "51140f87-d18f-4677-9a21-94fcd5aca485",
                                                     "name": "Get task",
                                                     "request": {
                                                         "name": "Get task",
@@ -2035,11 +2470,19 @@
                                                         },
                                                         "method": "GET",
                                                         "body": {},
-                                                        "auth": null
+                                                        "auth": null,
+                                                        "header": [
+                                                            {
+                                                                "key": "Cookie",
+                                                                "value": "{{sessionCookie}}",
+                                                                "type": "text",
+                                                                "disabled": false
+                                                            }
+                                                        ]
                                                     },
                                                     "response": [
                                                         {
-                                                            "id": "759438ec-185b-4e7f-a4a4-698fbbdc6db1",
+                                                            "id": "170f95da-9aa9-4d39-a2e7-20d01a874945",
                                                             "name": "Task",
                                                             "originalRequest": {
                                                                 "url": {
@@ -2093,7 +2536,7 @@
                                                     }
                                                 },
                                                 {
-                                                    "id": "9aeb8628-7746-4735-bcfc-6b79722ecbe9",
+                                                    "id": "4503107e-5032-4414-8d90-6c36a2fadf27",
                                                     "name": "Update task",
                                                     "request": {
                                                         "name": "Update task",
@@ -2135,11 +2578,24 @@
                                                         },
                                                         "method": "PATCH",
                                                         "body": {},
-                                                        "auth": null
+                                                        "auth": null,
+                                                        "header": [
+                                                            {
+                                                                "key": "Cookie",
+                                                                "value": "{{sessionCookie}}",
+                                                                "type": "text",
+                                                                "disabled": false
+                                                            },
+                                                            {
+                                                                "key": "Origin",
+                                                                "value": "{{authOrigin}}",
+                                                                "type": "text"
+                                                            }
+                                                        ]
                                                     },
                                                     "response": [
                                                         {
-                                                            "id": "68abc039-35ae-4aa3-88c5-8487d1a68f0c",
+                                                            "id": "6d97e1e0-208e-4416-8efb-e0738218d680",
                                                             "name": "Task updated",
                                                             "originalRequest": {
                                                                 "url": {
@@ -2193,7 +2649,7 @@
                                                     }
                                                 },
                                                 {
-                                                    "id": "ca082361-e1e9-4309-a236-ad23a94c8e30",
+                                                    "id": "0e788ba9-c2d8-4f75-a117-26ca0a155a97",
                                                     "name": "Delete task",
                                                     "request": {
                                                         "name": "Delete task",
@@ -2235,11 +2691,24 @@
                                                         },
                                                         "method": "DELETE",
                                                         "body": {},
-                                                        "auth": null
+                                                        "auth": null,
+                                                        "header": [
+                                                            {
+                                                                "key": "Cookie",
+                                                                "value": "{{sessionCookie}}",
+                                                                "type": "text",
+                                                                "disabled": false
+                                                            },
+                                                            {
+                                                                "key": "Origin",
+                                                                "value": "{{authOrigin}}",
+                                                                "type": "text"
+                                                            }
+                                                        ]
                                                     },
                                                     "response": [
                                                         {
-                                                            "id": "cbfab49a-f1a8-4c34-b685-3ae561f3de63",
+                                                            "id": "e16f81e3-9b3f-47ac-b182-721f78520b67",
                                                             "name": "Task deleted",
                                                             "originalRequest": {
                                                                 "url": {
@@ -2297,7 +2766,7 @@
                                                     "description": "",
                                                     "item": [
                                                         {
-                                                            "id": "99037ffc-8bc9-4605-82eb-fa31582f19c0",
+                                                            "id": "dff04158-0cf9-468a-abf2-4d6cbd9ddf69",
                                                             "name": "Add task dependency",
                                                             "request": {
                                                                 "name": "Add task dependency",
@@ -2342,6 +2811,17 @@
                                                                     {
                                                                         "key": "Content-Type",
                                                                         "value": "application/json"
+                                                                    },
+                                                                    {
+                                                                        "key": "Cookie",
+                                                                        "value": "{{sessionCookie}}",
+                                                                        "type": "text",
+                                                                        "disabled": false
+                                                                    },
+                                                                    {
+                                                                        "key": "Origin",
+                                                                        "value": "{{authOrigin}}",
+                                                                        "type": "text"
                                                                     }
                                                                 ],
                                                                 "method": "POST",
@@ -2359,7 +2839,7 @@
                                                             },
                                                             "response": [
                                                                 {
-                                                                    "id": "8ce7fb0c-df05-4a59-ad2d-ca168815dc68",
+                                                                    "id": "c1810b18-5a87-4c26-bd6f-9936ddd21054",
                                                                     "name": "Dependency created",
                                                                     "originalRequest": {
                                                                         "url": {
@@ -2429,7 +2909,7 @@
                                                             }
                                                         },
                                                         {
-                                                            "id": "2417317c-8262-4091-9bc9-b8e6e680cb80",
+                                                            "id": "1a4fd809-bc72-4673-8448-b6705675f50c",
                                                             "name": "Remove task dependency",
                                                             "request": {
                                                                 "name": "Remove task dependency",
@@ -2472,11 +2952,24 @@
                                                                 },
                                                                 "method": "DELETE",
                                                                 "body": {},
-                                                                "auth": null
+                                                                "auth": null,
+                                                                "header": [
+                                                                    {
+                                                                        "key": "Cookie",
+                                                                        "value": "{{sessionCookie}}",
+                                                                        "type": "text",
+                                                                        "disabled": false
+                                                                    },
+                                                                    {
+                                                                        "key": "Origin",
+                                                                        "value": "{{authOrigin}}",
+                                                                        "type": "text"
+                                                                    }
+                                                                ]
                                                             },
                                                             "response": [
                                                                 {
-                                                                    "id": "8da91520-d535-4d2e-9c94-3cff47ffc741",
+                                                                    "id": "2027d1a6-fc28-404e-b0a6-f5b60efc6af9",
                                                                     "name": "Dependency removed",
                                                                     "originalRequest": {
                                                                         "url": {
@@ -2541,7 +3034,7 @@
                                     "description": "",
                                     "item": [
                                         {
-                                            "id": "46db33b7-2782-4cdb-8806-c9c8e1af6a67",
+                                            "id": "bb4b2c51-4deb-4bcd-9a5c-02595cf6fbc1",
                                             "name": "List dependencies",
                                             "request": {
                                                 "name": "List dependencies",
@@ -2572,11 +3065,19 @@
                                                 },
                                                 "method": "GET",
                                                 "body": {},
-                                                "auth": null
+                                                "auth": null,
+                                                "header": [
+                                                    {
+                                                        "key": "Cookie",
+                                                        "value": "{{sessionCookie}}",
+                                                        "type": "text",
+                                                        "disabled": false
+                                                    }
+                                                ]
                                             },
                                             "response": [
                                                 {
-                                                    "id": "93e7b6bc-b9b4-4bb9-a37a-ac9a50712ffa",
+                                                    "id": "bb7aad81-0af4-4481-8f45-4ff077d7e306",
                                                     "name": "Project dependencies",
                                                     "originalRequest": {
                                                         "url": {
@@ -2633,7 +3134,7 @@
                             "description": "",
                             "item": [
                                 {
-                                    "id": "fc8609f8-50fc-4423-9570-197e817e8747",
+                                    "id": "c902b062-62a4-4468-a374-6dd047bad913",
                                     "name": "Generate playground text",
                                     "request": {
                                         "name": "Generate playground text",
@@ -2654,6 +3155,17 @@
                                             {
                                                 "key": "Content-Type",
                                                 "value": "application/json"
+                                            },
+                                            {
+                                                "key": "Cookie",
+                                                "value": "{{sessionCookie}}",
+                                                "type": "text",
+                                                "disabled": false
+                                            },
+                                            {
+                                                "key": "Origin",
+                                                "value": "{{authOrigin}}",
+                                                "type": "text"
                                             }
                                         ],
                                         "method": "POST",
@@ -2671,7 +3183,7 @@
                                     },
                                     "response": [
                                         {
-                                            "id": "853bb3ba-96e1-494d-bf56-4d0b0ac6ae16",
+                                            "id": "ea5227a1-8256-4109-9ced-452c3c60633e",
                                             "name": "Generated text",
                                             "originalRequest": {
                                                 "url": {
@@ -2732,10 +3244,20 @@
         {
             "key": "baseUrl",
             "value": "{{baseUrlVariable}}"
+        },
+        {
+            "key": "authOrigin",
+            "value": "http://localhost:3000",
+            "description": "Origin sent with write requests."
+        },
+        {
+            "key": "sessionCookie",
+            "value": "",
+            "description": "Set automatically after Register or Login. You can also enter the full cookie name=value pair here."
         }
     ],
     "info": {
-        "_postman_id": "334e4e99-63cd-4993-b2b8-7ba0c77261fc",
+        "_postman_id": "387d2a67-89ab-487c-a88e-aacdbc0c998f",
         "name": "AI Project Planner API",
         "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
         "description": {

@@ -28,22 +28,58 @@ paths:
       summary: Get current user
       responses:
         '200': { description: Current user }
-  /api/auth/{authPath}:
-    parameters:
-      - name: authPath
-        in: path
-        required: true
-        schema: { type: string }
-    get:
-      tags: [Authentication]
-      summary: Better Auth GET endpoint
-      responses:
-        '200': { description: Authentication response }
+  /api/auth/sign-up/email:
     post:
       tags: [Authentication]
-      summary: Better Auth POST endpoint
+      summary: Register with email
+      requestBody:
+        required: true
+        content:
+          application/json:
+            example:
+              name: Demo Planner
+              email: demo@ai-project-planner.local
+              password: DemoPlanner123!
+            schema:
+              type: object
+              required: [name, email, password]
+              properties:
+                name: { type: string, example: Demo Planner }
+                email: { type: string, format: email, example: demo@ai-project-planner.local }
+                password: { type: string, format: password, example: DemoPlanner123! }
       responses:
-        '200': { description: Authentication response }
+        '200': { description: Account registered and session created }
+  /api/auth/sign-in/email:
+    post:
+      tags: [Authentication]
+      summary: Login with email
+      requestBody:
+        required: true
+        content:
+          application/json:
+            example:
+              email: demo@ai-project-planner.local
+              password: DemoPlanner123!
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, format: email, example: demo@ai-project-planner.local }
+                password: { type: string, format: password, example: DemoPlanner123! }
+      responses:
+        '200': { description: Session created }
+  /api/auth/sign-out:
+    post:
+      tags: [Authentication]
+      summary: Logout
+      responses:
+        '200': { description: Session ended }
+  /api/auth/get-session:
+    get:
+      tags: [Authentication]
+      summary: Get current session
+      responses:
+        '200': { description: Current session }
   /api/projects:
     get:
       tags: [Projects]

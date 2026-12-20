@@ -1,4 +1,4 @@
-import { Pressable, Text, View } from "react-native";
+import { Pressable, Text } from "react-native";
 import { Button } from "@/components/ui/Button";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
@@ -25,9 +25,16 @@ export function MoveTaskSheet({
   ];
 
   return (
-    <Sheet open={visible} onOpenChange={(open) => { if (!open) onClose(); }}>
+    <Sheet
+      open={visible}
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+    >
       <SheetContent className="gap-2 p-4">
-        <SheetHeader><SheetTitle numberOfLines={2}>Move "{taskTitle}"</SheetTitle></SheetHeader>
+        <SheetHeader>
+          <SheetTitle numberOfLines={2}>Move "{taskTitle}"</SheetTitle>
+        </SheetHeader>
         {options.map((option) => {
           const current = option.id === currentPhaseId;
           return (

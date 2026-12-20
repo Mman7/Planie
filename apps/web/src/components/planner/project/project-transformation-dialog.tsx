@@ -23,6 +23,7 @@ import {
   confirmProjectTransformation,
   generateProjectTransformation,
   rejectProjectTransformation,
+  type RecommendedPromptId,
   type ProjectTransformationResponse,
 } from "@/lib/api";
 
@@ -38,7 +39,7 @@ export function ProjectTransformationDialog({
   onOpenChange: (open: boolean) => void;
 }) {
   const [instruction, setInstruction] = useState("");
-  const [quickPrompt, setQuickPrompt] = useState("");
+  const [quickPrompt, setQuickPrompt] = useState<RecommendedPromptId | "">("");
   const [proposal, setProposal] = useState<ProjectTransformationResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -50,7 +51,9 @@ export function ProjectTransformationDialog({
     setError("");
     try {
       setDestructiveAcknowledged(false);
-      setProposal(await generateProjectTransformation(projectId, instruction));
+      setProposal(
+        await generateProjectTransformation(projectId, instruction, quickPrompt || undefined),
+      );
     } catch (cause: unknown) {
       setError(cause instanceof Error ? cause.message : "Unable to generate a proposal");
     } finally {
@@ -112,8 +115,8 @@ export function ProjectTransformationDialog({
               <Select
                 value={quickPrompt}
                 onValueChange={(value) => {
-                  setQuickPrompt(value ?? "");
                   const prompt = RECOMMENDED_PROMPTS.find((item) => item.id === value);
+                  setQuickPrompt(prompt?.id ?? "");
                   if (prompt) setInstruction(prompt.instruction);
                 }}
               >
@@ -175,7 +178,7 @@ export function ProjectTransformationDialog({
   );
 }
 
-const RECOMMENDED_PROMPTS = [
+const RECOMMENDED_PROMPTS: { id: RecommendedPromptId; label: string; instruction: string }[] = [
   {
     id: "organize-phases",
     label: "Split into clear project phases",
@@ -226,7 +229,7 @@ function TransformationActions({
   return (
     <DialogFooter>
       {hasProposal ? (
-        <div className="grid w-full grid-cols-2 gap-3">
+        <div className="grid w-full grid-cols-3 gap-2">
           <Button
             className="w-full"
             variant="outline"
@@ -236,6 +239,14 @@ function TransformationActions({
             }}
           >
             Discard
+          </Button>
+          <Button
+            className="w-full"
+            variant="outline"
+            disabled={loading}
+            onClick={onViewRawResponse}
+          >
+            AI details
           </Button>
           <Button
             className="w-full"
@@ -313,6 +324,76 @@ export function ProposalPreview({
         </p>
       </section>
 
+      {proposal.taskReplacements.map((replacement) => {
+        const taskTitle = (id: string) =>
+          proposal.originalProject.tasks.find((task) => task.id === id)?.title ?? id;
+        return (
+          <section
+            key={`split-replace-${replacement.originalTaskId}`}
+            className="space-y-2 rounded-lg border border-amber-300 bg-amber-50/60 p-3"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-[11px] font-bold uppercase text-amber-800">SPLIT_REPLACE</p>
+              <span className="rounded bg-destructive/10 px-2 py-0.5 text-xs font-semibold text-destructive">
+                Original removed on confirmation
+              </span>
+            </div>
+            <p className="font-semibold text-foreground">
+              {replacement.originalTaskTitle}
+              <span className="ml-1 font-normal text-muted-foreground">
+                ({replacement.originalTaskId})
+              </span>
+            </p>
+            <p className="text-xs font-medium text-muted-foreground">Replaced by</p>
+            <ol className="list-inside list-decimal space-y-1 text-sm">
+              {replacement.replacementTasks.map((task) => (
+                <li key={task.ref}>
+                  {task.title} <span className="text-xs text-muted-foreground">[{task.ref}]</span>
+                </li>
+              ))}
+            </ol>
+            <div className="space-y-1 border-t border-amber-200 pt-2 text-xs text-muted-foreground">
+              <p>
+                Incoming dependencies go to the first replacement:{" "}
+                {replacement.dependencyMapping.incoming.length
+                  ? replacement.dependencyMapping.incoming.map(taskTitle).join(", ")
+                  : "none"}
+              </p>
+              <p>
+                Existing tasks that depended on the original now depend on the final replacement:{" "}
+                {replacement.dependencyMapping.outgoing.length
+                  ? replacement.dependencyMapping.outgoing.map(taskTitle).join(", ")
+                  : "none"}
+              </p>
+            </div>
+          </section>
+        );
+      })}
+
+      {proposal.orderingChanges.length > 0 && (
+        <section className="space-y-1 rounded-lg border border-[#dfe2eb] bg-white p-3">
+          <p className="text-[11px] font-bold uppercase text-[#6867d8]">Ordering changes</p>
+          {proposal.orderingChanges.map((change) => (
+            <p key={`${change.entityType}-${change.entityId}`}>
+              {change.entityTitle}: position {change.fromPosition} to {change.toPosition}
+              {change.phaseName ? ` in ${change.phaseName}` : ""}
+            </p>
+          ))}
+        </section>
+      )}
+
+      {proposal.dependencyChanges.length > 0 && (
+        <section className="space-y-1 rounded-lg border border-[#dfe2eb] bg-white p-3">
+          <p className="text-[11px] font-bold uppercase text-[#6867d8]">Dependency changes</p>
+          {proposal.dependencyChanges.map((change, index) => (
+            <p key={`${change.action}-${String(index)}`}>
+              {change.action === "ADDED" ? "Added" : "Removed"}: {change.taskTitle} depends on{" "}
+              {change.dependsOnTitle}
+            </p>
+          ))}
+        </section>
+      )}
+
       <div className="grid grid-cols-3 gap-2">
         <PreviewStat label="Added" count={addedCount} tone="text-emerald-700" />
         <PreviewStat label="Updated" count={updatedCount} tone="text-[#6867d8]" />
@@ -324,7 +405,7 @@ export function ProposalPreview({
           key={`added-${group.title}`}
           heading="Added to"
           title={group.title}
-          countLabel={`${group.items.length} new ${group.items.length === 1 ? "task" : "tasks"}`}
+          countLabel={`${String(group.items.length)} new ${group.items.length === 1 ? "task" : "tasks"}`}
           items={group.items.map((item) => ({ id: item.id, title: item.title, badge: "New" }))}
           tone="emerald"
         />
@@ -335,7 +416,7 @@ export function ProposalPreview({
           key={`moved-${group.title}`}
           heading="Moved into"
           title={group.title}
-          countLabel={`${group.items.length} ${group.items.length === 1 ? "task" : "tasks"}`}
+          countLabel={`${String(group.items.length)} ${group.items.length === 1 ? "task" : "tasks"}`}
           items={group.items.map((item) => ({
             id: item.id,
             title: item.title,
@@ -349,7 +430,7 @@ export function ProposalPreview({
         <PreviewGroup
           heading="Updated"
           title="Task details"
-          countLabel={`${updatedItems.length} ${updatedItems.length === 1 ? "task" : "tasks"}`}
+          countLabel={`${String(updatedItems.length)} ${updatedItems.length === 1 ? "task" : "tasks"}`}
           items={updatedItems.map((item) => ({
             id: item.id,
             title: item.title,
@@ -364,7 +445,7 @@ export function ProposalPreview({
           key={`removed-${group.title}`}
           heading="Removed from"
           title={group.title}
-          countLabel={`${group.items.length} ${group.items.length === 1 ? "task" : "tasks"}`}
+          countLabel={`${String(group.items.length)} ${group.items.length === 1 ? "task" : "tasks"}`}
           items={group.items.map((item) => ({
             id: item.id,
             title: item.title,
@@ -382,7 +463,9 @@ export function ProposalPreview({
             checked={destructiveAcknowledged}
             onChange={(event) => onDestructiveAcknowledgedChange?.(event.target.checked)}
           />
-          I understand these removed phases or tasks will be permanently deleted.
+          {proposal.taskReplacements.length > 0
+            ? "I understand each original task listed above will be removed after its replacements are created."
+            : "I understand these removed phases or tasks will be permanently deleted."}
         </label>
       )}
 
@@ -495,19 +578,8 @@ function buildWebMovedGroups(proposal: ProjectTransformationResponse): WebPrevie
     if (change.field !== "phaseId") continue;
     const destination = formatWebPhase(change.after, proposal);
     let from = formatWebPhase(change.before, proposal);
-    if (from === "Unassigned") {
-      const originalTask = proposal.originalProject.tasks.find(
-        (item) => item.id === change.entityId || item.title === change.entityName,
-      );
-      if (originalTask) {
-        const taskPhaseId =
-          "phaseId" in originalTask ? (originalTask as { phaseId?: string | null }).phaseId : null;
-        if (taskPhaseId) {
-          from =
-            proposal.originalProject.phases.find((phase) => phase.id === taskPhaseId)?.name ?? from;
-        }
-      }
-    }
+    if (from === "Unassigned")
+      from = findWebPreviousPhase(proposal, change.entityId, change.entityName);
     const id = change.entityId ?? `${change.entityName}-${destination}`;
     const group = groups.get(destination) ?? { title: destination, items: [] };
     if (!group.items.some((item) => item.id === id)) {
@@ -516,6 +588,21 @@ function buildWebMovedGroups(proposal: ProjectTransformationResponse): WebPrevie
     groups.set(destination, group);
   }
   return [...groups.values()].filter((group) => group.items.length > 0);
+}
+
+function findWebPreviousPhase(
+  proposal: ProjectTransformationResponse,
+  entityId: string | null,
+  entityName: string,
+): string {
+  const originalTask = proposal.originalProject.tasks.find(
+    (item) => item.id === entityId || item.title === entityName,
+  );
+  if (!originalTask || !("phaseId" in originalTask) || !originalTask.phaseId) return "Unassigned";
+  return (
+    proposal.originalProject.phases.find((phase) => phase.id === originalTask.phaseId)?.name ??
+    "Unassigned"
+  );
 }
 
 function buildWebRemovedGroups(proposal: ProjectTransformationResponse): WebPreviewGroup[] {
@@ -562,7 +649,7 @@ function formatWebPhase(value: unknown, proposal: ProjectTransformationResponse)
       if (taskPhase) return taskPhase.name;
     }
   }
-  if (typeof value === "object" && value && "name" in value) {
+  if (typeof value === "object" && "name" in value) {
     const name = (value as { name?: unknown }).name;
     if (typeof name === "string") return name;
   }

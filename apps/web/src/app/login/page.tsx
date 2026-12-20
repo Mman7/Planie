@@ -42,6 +42,10 @@ export default function LoginPage() {
     pending.current = true;
     setError("");
     setSubmitting(true);
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => {
+      controller.abort();
+    }, 15_000);
     try {
       const endpoint = mode === "login" ? "sign-in/email" : "sign-up/email";
       const body = mode === "login" ? { email, password } : { name, email, password };
@@ -50,15 +54,21 @@ export default function LoginPage() {
         headers: { "Content-Type": "application/json" },
         credentials: "include",
         body: JSON.stringify(body),
+        signal: controller.signal,
       });
       if (!response.ok) {
         setError(await authenticationError(response));
         return;
       }
       router.replace(afterLoginPath());
-    } catch {
-      setError("Unable to reach Planie. Check your connection and try again.");
+    } catch (caught) {
+      setError(
+        caught instanceof DOMException && caught.name === "AbortError"
+          ? "Planie did not respond in time. Check the local API and try again."
+          : "Unable to reach Planie. Check your connection and try again.",
+      );
     } finally {
+      window.clearTimeout(timeoutId);
       pending.current = false;
       setSubmitting(false);
     }

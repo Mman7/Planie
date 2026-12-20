@@ -17,6 +17,7 @@ function service(c: Context<AppEnv>, userId?: string) {
     createStructuredGeminiProvider({
       apiKey: c.env.GEMINI_API_KEY,
       model: c.env.GEMINI_MODEL,
+      debug: c.env.AI_DEBUG_ENABLED === "true",
       onAttempt: userId ? observeInference(userId, "transform") : undefined,
     }),
   );
@@ -31,14 +32,14 @@ export async function generateProjectTransformation(c: Context<AppEnv>) {
   const ownerId = await requireUserId(c);
   const input = transformRequestSchema.parse(await readJson(c));
   await requireInferenceBudget(c, ownerId);
+  const id = projectId(c);
   return c.json(
     successResponse(
-      await service(c, ownerId).generate(
-        ownerId,
-        projectId(c),
-        input.instruction,
-        c.env.AI_DEBUG_ENABLED === "true",
-      ),
+      await service(c, ownerId).generate(ownerId, id, {
+        instruction: input.instruction,
+        includeDebug: c.env.AI_DEBUG_ENABLED === "true",
+        recommendedPromptId: input.recommendedPromptId,
+      }),
     ),
   );
 }

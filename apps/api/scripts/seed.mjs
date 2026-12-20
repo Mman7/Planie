@@ -1,3 +1,5 @@
+import process from "node:process";
+
 const apiUrl = process.env.API_URL ?? "http://localhost:8787";
 const seedTarget = new URL(apiUrl);
 if (
@@ -48,7 +50,6 @@ async function authenticate() {
   updateCookie(signUp);
 
   if (signUp.ok) {
-    console.log(`Created seed account: ${credentials.email}`);
     return;
   }
 
@@ -56,14 +57,12 @@ async function authenticate() {
     method: "POST",
     body: JSON.stringify({ email: credentials.email, password: credentials.password }),
   });
-  console.log(`Signed in with existing seed account: ${credentials.email}`);
 }
 
 async function createProject(project) {
   const projects = (await request("/api/projects?limit=100")).data.items;
   const existing = projects.find((item) => item.name === project.name);
   if (existing) {
-    console.log(`Skipped existing project: ${existing.name}`);
     return;
   }
 
@@ -131,8 +130,6 @@ async function createProject(project) {
       },
     );
   }
-
-  console.log(`Created project: ${createdProject.name}`);
 }
 
 const projects = [
@@ -177,7 +174,7 @@ const projects = [
         title: "Interview five target users",
         description: "Capture booking habits, pain points, and must-have features.",
         phaseKey: "discovery",
-        status: "DONE",
+        status: "COMPLETED",
         priority: "HIGH",
         startDate: "2026-12-01",
         dueDate: "2026-12-05",
@@ -332,16 +329,110 @@ const projects = [
       { taskKey: "build", dependsOnTaskKey: "prototype" },
     ],
   },
+  {
+    name: "Task Split Replacement Demo",
+    description:
+      "A focused sample project for trying project-wide AI task breakdown and replacement dependency mapping.",
+    color: "#c47739",
+    icon: "layers",
+    status: "ACTIVE",
+    priority: "HIGH",
+    startDate: "2027-01-05",
+    dueDate: "2027-02-26",
+    phases: [
+      {
+        key: "planning",
+        name: "Product Planning",
+        description: "Confirm the user journey and product requirements.",
+        position: 0,
+        startDate: "2027-01-05",
+        endDate: "2027-01-16",
+      },
+      {
+        key: "implementation",
+        name: "Implementation",
+        description: "Deliver the customer portal across interface and service work.",
+        position: 1,
+        startDate: "2027-01-19",
+        endDate: "2027-02-13",
+      },
+      {
+        key: "verification",
+        name: "Verification",
+        description: "Validate the integrated portal and prepare the release.",
+        position: 2,
+        startDate: "2027-02-16",
+        endDate: "2027-02-26",
+      },
+    ],
+    tasks: [
+      {
+        key: "journey",
+        title: "Approve customer portal user journeys",
+        description: "Approve the sign-in, account, and booking journeys for the first release.",
+        phaseKey: "planning",
+        status: "TODO",
+        priority: "HIGH",
+        startDate: "2027-01-05",
+        dueDate: "2027-01-09",
+        estimatedMinutes: 240,
+        position: 0,
+      },
+      {
+        key: "portal-ui",
+        title: "Design and implement every customer portal screen",
+        description:
+          "Turn the approved journeys into a complete responsive portal, including navigation, account management, booking flows, empty states, and error handling.",
+        phaseKey: "implementation",
+        status: "TODO",
+        priority: "HIGH",
+        startDate: "2027-01-19",
+        dueDate: "2027-02-06",
+        estimatedMinutes: 1800,
+        position: 0,
+      },
+      {
+        key: "portal-service",
+        title: "Build all portal services and connect them to the application",
+        description:
+          "Implement the portal APIs, persistence, authentication checks, booking rules, failure handling, and integration with the application.",
+        phaseKey: "implementation",
+        status: "TODO",
+        priority: "URGENT",
+        startDate: "2027-01-19",
+        dueDate: "2027-02-13",
+        estimatedMinutes: 2100,
+        position: 1,
+      },
+      {
+        key: "release-check",
+        title: "Verify the integrated customer portal release",
+        description: "Check the complete customer journeys and confirm release readiness.",
+        phaseKey: "verification",
+        status: "TODO",
+        priority: "HIGH",
+        startDate: "2027-02-16",
+        dueDate: "2027-02-26",
+        estimatedMinutes: 480,
+        position: 0,
+      },
+    ],
+    dependencies: [
+      { taskKey: "portal-ui", dependsOnTaskKey: "journey" },
+      { taskKey: "portal-service", dependsOnTaskKey: "journey" },
+      { taskKey: "release-check", dependsOnTaskKey: "portal-ui" },
+      { taskKey: "release-check", dependsOnTaskKey: "portal-service" },
+    ],
+  },
 ];
 
 try {
   await authenticate();
   for (const project of projects) await createProject(project);
-  console.log("Seed complete.");
 } catch (error) {
-  console.error(error instanceof Error ? error.message : error);
-  console.error(
-    `Make sure the API is running at ${apiUrl} and local migrations have been applied.`,
+  process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
+  process.stderr.write(
+    `Make sure the API is running at ${apiUrl} and local migrations have been applied.\n`,
   );
   process.exitCode = 1;
 }

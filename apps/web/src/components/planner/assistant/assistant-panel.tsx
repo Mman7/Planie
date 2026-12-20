@@ -164,7 +164,9 @@ function ProposalReview({
             type="checkbox"
             className="mt-0.5"
             checked={destructiveAcknowledged}
-            onChange={(event) => setDestructiveAcknowledged(event.target.checked)}
+            onChange={(event) => {
+              setDestructiveAcknowledged(event.target.checked);
+            }}
           />
           I understand {proposal.changes.removed.length} removed{" "}
           {proposal.changes.removed.length === 1 ? "entity" : "entities"} will be permanently
@@ -185,7 +187,9 @@ function ProposalReview({
         </Button>
         <Button
           size="sm"
-          onClick={() => onApply(destructiveAcknowledged)}
+          onClick={() => {
+            onApply(destructiveAcknowledged);
+          }}
           disabled={busy || (destructive && !destructiveAcknowledged)}
         >
           Apply
@@ -224,12 +228,7 @@ export function AssistantPanel({ project, onClose }: { project: Project; onClose
     response: unknown;
   } | null>(null);
   const [busy, setBusy] = useState(false);
-  const blocked =
-    !project.id ||
-    project.archived === true ||
-    project.accessRole === "VIEWER" ||
-    busy ||
-    pending !== null;
+  const blocked = isAssistantPanelBlocked(project, busy, pending);
 
   const addMessage = (role: AssistantMessage["role"], text: string) => {
     setMessages((current) => [...current, { id: crypto.randomUUID(), role, text }]);
@@ -338,5 +337,19 @@ export function AssistantPanel({ project, onClose }: { project: Project; onClose
         }}
       />
     </div>
+  );
+}
+
+function isAssistantPanelBlocked(
+  project: Project,
+  busy: boolean,
+  pending: ProjectTransformationResponse | null,
+): boolean {
+  return (
+    !project.id ||
+    project.archived === true ||
+    project.accessRole === "VIEWER" ||
+    busy ||
+    pending !== null
   );
 }

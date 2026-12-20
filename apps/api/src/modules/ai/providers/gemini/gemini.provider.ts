@@ -45,8 +45,16 @@ export class GeminiProviderError extends Error {
 interface GeminiProviderOptions {
   apiKey?: string;
   model?: string;
+  debug?: boolean;
   generateContent?: GeminiGenerateContent;
   onAttempt?: (attempt: AIProviderAttempt) => void;
+}
+
+function logProviderRequest(debug: boolean | undefined, model: string, body: unknown) {
+  if (!debug) return;
+  console.warn(
+    `[AI Debug] Gemini request (${model}):\n${JSON.stringify({ model, body }, null, 2)}`,
+  );
 }
 
 interface GeminiHttpError extends Error {
@@ -213,11 +221,6 @@ async function fetchGeminiContent(
       throw new GeminiProviderError("EMPTY_RESPONSE", "The AI provider returned no text");
     return { text };
   } catch (error: unknown) {
-    console.error("[gemini] request failed", {
-      model: request.model,
-      name: error instanceof Error ? error.name : "unknown",
-      status: statusOf(error),
-    });
     if (signal.aborted) {
       throw new GeminiProviderError("TIMEOUT", TIMEOUT_MESSAGE);
     }
@@ -245,7 +248,7 @@ export function createGeminiProvider(options: GeminiProviderOptions): GeminiProv
       for (const candidateModel of models) {
         if (signal.aborted) throw new GeminiProviderError("TIMEOUT", TIMEOUT_MESSAGE);
         try {
-          const response = await generateWithRetry(generateContent, {
+          const request = {
             model: candidateModel,
             contents: input.prompt,
             config: {
@@ -253,7 +256,9 @@ export function createGeminiProvider(options: GeminiProviderOptions): GeminiProv
               temperature: input.temperature,
               maxOutputTokens: input.maxOutputTokens ?? DEFAULT_TEXT_OUTPUT_TOKENS,
             },
-          });
+          };
+          logProviderRequest(options.debug, candidateModel, requestBody(request));
+          const response = await generateWithRetry(generateContent, request);
           const text = response.text?.trim();
           if (!text)
             throw new GeminiProviderError("EMPTY_RESPONSE", "The AI provider returned no text");
@@ -284,7 +289,7 @@ async function requestStructuredOutput<T>(
   }, input.timeoutMs ?? AI_REQUEST_TIMEOUT_MS);
   try {
     return await fetchStructuredOutputWithFallback(
-      { apiKey, onAttempt: options.onAttempt },
+      { apiKey, onAttempt: options.onAttempt, debug: options.debug },
       models,
       input,
       controller.signal,
@@ -297,7 +302,15 @@ async function requestStructuredOutput<T>(
 }
 
 async function fetchStructuredOutputWithFallback<T>(
-  { apiKey, onAttempt }: { apiKey: string; onAttempt: GeminiProviderOptions["onAttempt"] },
+  {
+    apiKey,
+    onAttempt,
+    debug,
+  }: {
+    apiKey: string;
+    onAttempt: GeminiProviderOptions["onAttempt"];
+    debug?: boolean;
+  },
   models: string[],
   input: StructuredGenerationInput<T>,
   signal: AbortSignal,
@@ -305,19 +318,21 @@ async function fetchStructuredOutputWithFallback<T>(
   let lastError: unknown;
   for (const model of models) {
     try {
+      const body = {
+        contents: [{ parts: [{ text: input.prompt }] }],
+        generationConfig: {
+          responseMimeType: "application/json",
+          responseSchema: input.schema,
+          temperature: 0.2,
+          maxOutputTokens: input.maxOutputTokens,
+        },
+      };
+      logProviderRequest(debug, model, body);
       return await measureAttempt(model, onAttempt, async (report) => {
         const response = await fetch(structuredUrl(model, input.stream), {
           method: "POST",
           headers: { "content-type": "application/json", "x-goog-api-key": apiKey },
-          body: JSON.stringify({
-            contents: [{ parts: [{ text: input.prompt }] }],
-            generationConfig: {
-              responseMimeType: "application/json",
-              responseSchema: input.schema,
-              temperature: 0.2,
-              maxOutputTokens: input.maxOutputTokens,
-            },
-          }),
+          body: JSON.stringify(body),
           redirect: GEMINI_REDIRECT_MODE,
           signal,
         });

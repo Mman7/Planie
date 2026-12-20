@@ -20,10 +20,13 @@ import {
   transformedProjectGeminiSchema,
   transformedProjectSchema,
   type TransformationIntent,
+  type RecommendedPromptId,
+  type OperationType,
   type TransformedProject,
 } from "../schemas/project-ai.schema";
 import { buildProjectTransformationPrompt } from "../prompts/project-transformation.prompt";
 import { createProjectAiRepository } from "../repositories/project-ai.repository";
+import { saveProposalResponse } from "./project-ai.proposal";
 import { validateTransformedProject } from "./project-ai.validation";
 import {
   loadProjectSnapshot,
@@ -35,7 +38,7 @@ import {
   resolveTransformationIntent,
   type OperationPolicy,
 } from "./project-ai.behavior";
-const PROPOSAL_TTL_MS = 15 * 60 * 1000;
+import { resolveTargets } from "./target-resolution.service";
 const PROPOSAL_NOT_FOUND = "Proposal not found or expired";
 const NOT_FOUND = "Project not found";
 
@@ -76,13 +79,78 @@ function restoreMissingTasks(
   return { ...proposal, tasks: [...proposal.tasks, ...missingOriginalTasks] };
 }
 
+function normalizeMappedSplitTasks(
+  original: AIProjectContext,
+  proposal: TransformedProject,
+  mappings: NonNullable<TransformationIntent["operations"][number]["replacementMappings"]>,
+): TransformedProject {
+  let tasks = [...proposal.tasks];
+  const finalReplacementByOriginal = new Map(
+    mappings.map((mapping) => [
+      mapping.originalTaskId,
+      mapping.dependencyMapping.finalReplacementRef,
+    ]),
+  );
+  for (const mapping of mappings) {
+    const originalTask = original.tasks.find((task) => task.id === mapping.originalTaskId);
+    const firstRef = mapping.dependencyMapping.firstReplacementRef;
+    const finalRef = mapping.dependencyMapping.finalReplacementRef;
+    const expectedOutgoing = original.tasks
+      .filter((task) => task.dependencies.includes(mapping.originalTaskId))
+      .map((task) => task.id)
+      .sort();
+    const incomingMatches =
+      originalTask &&
+      JSON.stringify([...mapping.dependencyMapping.incoming].sort()) ===
+        JSON.stringify([...originalTask.dependencies].sort());
+    const outgoingMatches =
+      JSON.stringify([...mapping.dependencyMapping.outgoing].sort()) ===
+      JSON.stringify(expectedOutgoing);
+    const refsValid =
+      mapping.replacementTaskRefs[0] === firstRef &&
+      mapping.replacementTaskRefs.at(-1) === finalRef &&
+      mapping.replacementTaskRefs.every((ref) =>
+        tasks.some((task) => task.id === null && task.ref === ref),
+      );
+    if (!originalTask || !incomingMatches || !outgoingMatches || !refsValid) {
+      throw new ConflictError(
+        "INVALID_SPLIT_REPLACEMENT",
+        `Task replacement mapping for ${mapping.originalTaskId} is invalid.`,
+      );
+    }
+    tasks = tasks
+      .filter((task) => task.id !== mapping.originalTaskId)
+      .map((task) =>
+        task.ref === firstRef
+          ? {
+              ...task,
+              dependencies: [...new Set([...task.dependencies, ...originalTask.dependencies])],
+            }
+          : task,
+      );
+  }
+  tasks = tasks.map((task) => ({
+    ...task,
+    dependencies: [
+      ...new Set(task.dependencies.map((id) => finalReplacementByOriginal.get(id) ?? id)),
+    ],
+  }));
+  return { ...proposal, tasks };
+}
+
 export function normalizeSplitTaskReplacements(
   original: AIProjectContext,
   proposal: TransformedProject,
   instruction: string,
+  intent?: TransformationIntent,
 ): TransformedProject {
   if (!isSplitRequest(instruction)) return proposal;
   if (isPhaseSplitRequest(instruction)) return restoreMissingTasks(original, proposal);
+  const mappings =
+    intent?.operations
+      .filter((operation) => operation.operation === "SPLIT_REPLACE")
+      .flatMap((operation) => operation.replacementMappings ?? []) ?? [];
+  if (mappings.length > 0) return normalizeMappedSplitTasks(original, proposal, mappings);
 
   const originalTasks = new Map(original.tasks.map((task) => [task.id, task]));
   const explicitReplace = /\b(replace|replace the original|replace it)\b/i.test(instruction);
@@ -112,21 +180,213 @@ interface StoredProposal {
   policy: OperationPolicy | null;
 }
 
-function prepareProposal(
-  original: AIProjectContext,
-  providerResult: TransformedProject,
+function validateSplitReplacementIntent(input: {
+  intent: TransformationIntent;
+  result: TransformedProject;
+  original: AIProjectContext;
+  instruction: string;
+  recommendedPromptId?: RecommendedPromptId;
+}): void {
+  const { intent, result, original, instruction, recommendedPromptId } = input;
+  const projectWide =
+    recommendedPromptId === "break-down-tasks" ||
+    /\b(all|every|entire project|project-wide|across the project)\b/i.test(instruction);
+  const literalTaskIds = original.tasks
+    .map((task) => task.id)
+    .filter((id) => instruction.toLowerCase().includes(id.toLowerCase()));
+  const targetResolution = resolveTargets(original, instruction, "TASK", literalTaskIds);
+  let authorizedIds: string[] = [];
+  if (projectWide) authorizedIds = original.tasks.map((task) => task.id);
+  else if (targetResolution.status === "RESOLVED") authorizedIds = targetResolution.ids;
+  const authorizedTargets = new Set(authorizedIds);
+  for (const operation of intent.operations.filter((item) => item.operation === "SPLIT_REPLACE")) {
+    validateSplitOperation(operation, instruction, result, authorizedTargets);
+  }
+}
+
+function validateSplitOperation(
+  operation: TransformationIntent["operations"][number],
   instruction: string,
-  aiIntent: TransformationIntent | undefined,
-): PreparedProposal {
+  result: TransformedProject,
+  authorizedTargets: Set<string>,
+): void {
+  if (!isSplitRequest(instruction) || isPhaseSplitRequest(instruction)) {
+    throw new ConflictError(
+      "SPLIT_REPLACEMENT_NOT_REQUESTED",
+      "The instruction does not request replacement-based task splitting.",
+    );
+  }
+  const mappings = operation.replacementMappings ?? [];
+  const originalIds = mappings.map((mapping) => mapping.originalTaskId);
+  if (mappings.length === 0 || new Set(originalIds).size !== mappings.length) {
+    throw new ConflictError(
+      "INVALID_SPLIT_REPLACEMENT",
+      "A task split must include one unique original-to-replacement mapping per original task.",
+    );
+  }
+  for (const mapping of mappings) {
+    if (!isValidSplitReplacementMapping(operation, mapping, result, authorizedTargets)) {
+      throw new ConflictError(
+        "INVALID_SPLIT_REPLACEMENT",
+        `Task replacement mapping for ${mapping.originalTaskId} does not match the proposed tasks.`,
+      );
+    }
+  }
+}
+
+function isValidSplitReplacementMapping(
+  operation: TransformationIntent["operations"][number],
+  mapping: NonNullable<TransformationIntent["operations"][number]["replacementMappings"]>[number],
+  result: TransformedProject,
+  authorizedTargets: Set<string>,
+): boolean {
+  const refs = mapping.replacementTaskRefs;
+  return (
+    operation.target.ids.includes(mapping.originalTaskId) &&
+    operation.target.entityType === "TASK" &&
+    authorizedTargets.has(mapping.originalTaskId) &&
+    operation.explicitlyAuthorizedDeletions.includes(mapping.originalTaskId) &&
+    !result.tasks.some((task) => task.id === mapping.originalTaskId) &&
+    new Set(refs).size === refs.length &&
+    refs.every((ref) => result.tasks.some((task) => task.id === null && task.ref === ref))
+  );
+}
+
+function prepareProposal(input: {
+  original: AIProjectContext;
+  providerResult: TransformedProject;
+  instruction: string;
+  aiIntent: TransformationIntent | undefined;
+  recommendedPromptId?: RecommendedPromptId;
+}): PreparedProposal {
+  const { original, providerResult, instruction, aiIntent, recommendedPromptId } = input;
   const intent = resolveTransformationIntent(instruction, aiIntent, original);
-  const result = normalizeSplitTaskReplacements(original, providerResult, instruction);
+  validateOperationPlanMatchesInstruction(intent, instruction);
+  validateRecommendedPromptOperations(recommendedPromptId, intent);
+  const result = normalizeSplitTaskReplacements(original, providerResult, instruction, intent);
+  validateSplitReplacementIntent({ intent, result, original, instruction, recommendedPromptId });
   if (result.status) assertTransformAllowed(result.status);
-  const policy = resolveOperationPolicy(original, result, intent);
+  const policy = resolveOperationPolicy(original, result, intent, recommendedPromptId);
   validateTransformedProject(original, result, {
     allowDeletions: policy.permissions.delete.length > 0,
     policy,
   });
   return { result, intent, policy };
+}
+
+export function validateRecommendedPromptOperations(
+  recommendedPromptId: RecommendedPromptId | undefined,
+  intent: TransformationIntent,
+): void {
+  if (!recommendedPromptId) return;
+  const allowed: Record<RecommendedPromptId, OperationType[]> = {
+    "organize-phases": [
+      "ADD_PHASE",
+      "UPDATE_PHASE",
+      "MOVE_TASK",
+      "REORDER_PHASE",
+      "ADD_TASK",
+    ],
+    "fill-gaps": ["ADD_TASK", "ADD_PHASE"],
+    "break-down-tasks": ["SPLIT_REPLACE"],
+    "improve-sequence": ["REORDER_TASK", "REORDER_PHASE", "UPDATE_DEPENDENCY"],
+  };
+  const invalid = intent.operations.find(
+    (operation) => !allowed[recommendedPromptId].includes(operation.operation),
+  );
+  if (invalid) {
+    throw new ConflictError(
+      "RECOMMENDED_PROMPT_OPERATION_MISMATCH",
+      `Operation ${invalid.operation} is not allowed for the ${recommendedPromptId} prompt.`,
+    );
+  }
+}
+
+function operationMatchesInstruction(operation: OperationType, instruction: string): boolean {
+  const asksSplit = isSplitRequest(instruction);
+  const asksPhaseSplit = isPhaseSplitRequest(instruction);
+  const rules: Record<OperationType, boolean> = {
+    ADD: hasAny(instruction, /\b(add|create|introduce|missing tasks?)\b/i, asksSplit),
+    ADD_TASK: hasAny(instruction, /\b(add|create|introduce|missing tasks?)\b/i, asksSplit),
+    ADD_PHASE: hasAny(instruction, /\b(add|create|introduce|missing tasks?)\b/i, asksPhaseSplit),
+    UPDATE: hasAny(instruction, /\b(update|change|modify|rename|set)\b/i),
+    UPDATE_TASK: hasAny(instruction, /\b(update|change|modify|rename|set)\b/i),
+    UPDATE_PHASE: hasAny(instruction, /\b(update|change|modify|rename|set|organize|structure)\b/i),
+    UPDATE_DEPENDENCY: hasAny(
+      instruction,
+      /\b(reorder|rearrange|sequence|sequencing|ordered|ordering|arrange|order|dependenc(?:y|ies))\b/i,
+    ),
+    REMOVE: hasAny(instruction, /\b(delete|remove|discard)\b/i),
+    SPLIT: asksSplit || asksPhaseSplit,
+    SPLIT_PHASE: asksPhaseSplit,
+    SPLIT_TASK: asksSplit,
+    SPLIT_REPLACE: asksSplit,
+    MERGE: hasAny(instruction, /\b(merge|combine|join|consolidate)\b/i),
+    MERGE_PHASE: hasAny(instruction, /\b(merge|combine|join|consolidate)\b/i),
+    MERGE_TASK: hasAny(instruction, /\b(merge|combine|join|consolidate)\b/i),
+    MOVE: hasAny(instruction, /\b(move|reassign|assign|place)\b/i),
+    MOVE_TASK: hasAny(instruction, /\b(move|reassign|assign|place)\b/i),
+    MOVE_PHASE: hasAny(instruction, /\b(move|reassign|assign|place)\b/i),
+    REORDER: hasAny(
+      instruction,
+      /\b(reorder|rearrange|sequence|sequencing|ordered|ordering|arrange|order)\b/i,
+    ),
+    REORDER_TASK: hasAny(
+      instruction,
+      /\b(reorder|rearrange|sequence|sequencing|ordered|ordering|arrange|order)\b/i,
+    ),
+    REORDER_PHASE: hasAny(
+      instruction,
+      /\b(reorder|rearrange|sequence|sequencing|ordered|ordering|arrange|order)\b/i,
+    ),
+    RESCHEDULE: hasAny(instruction, /\b(reschedule|push back|due date|deadline|start date)\b/i),
+    RESCHEDULE_TASK: hasAny(
+      instruction,
+      /\b(reschedule|push back|due date|deadline|start date)\b/i,
+    ),
+    DUPLICATE: hasAny(instruction, /\b(copy|duplicate)\b/i),
+    DUPLICATE_TASK: hasAny(instruction, /\b(copy|duplicate)\b/i),
+  };
+  return rules[operation];
+}
+
+function hasAny(instruction: string, pattern: RegExp, alternative = false): boolean {
+  return pattern.test(instruction) || alternative;
+}
+
+function validateOperationPlanMatchesInstruction(
+  intent: TransformationIntent,
+  instruction: string,
+): void {
+  const requiredEntity: Partial<Record<OperationType, string>> = {
+    ADD_TASK: "TASK",
+    ADD_PHASE: "PHASE",
+    UPDATE_TASK: "TASK",
+    UPDATE_PHASE: "PHASE",
+    SPLIT_PHASE: "PHASE",
+    SPLIT_TASK: "TASK",
+    SPLIT_REPLACE: "TASK",
+    MERGE_PHASE: "PHASE",
+    MERGE_TASK: "TASK",
+    MOVE_TASK: "TASK",
+    MOVE_PHASE: "PHASE",
+    REORDER_TASK: "TASK",
+    REORDER_PHASE: "PHASE",
+    RESCHEDULE_TASK: "TASK",
+    DUPLICATE_TASK: "TASK",
+  };
+  const invalid = intent.operations.find(
+    (operation) =>
+      !operationMatchesInstruction(operation.operation, instruction) ||
+      (requiredEntity[operation.operation] !== undefined &&
+        operation.target.entityType !== requiredEntity[operation.operation]),
+  );
+  if (invalid) {
+    throw new ConflictError(
+      "OPERATION_NOT_REQUESTED",
+      `Operation ${invalid.operation} is not supported by the user's instruction.`,
+    );
+  }
 }
 
 function parseStoredProposal(proposalText: string): StoredProposal {
@@ -135,6 +395,27 @@ function parseStoredProposal(proposalText: string): StoredProposal {
     | TransformedProject;
   if ("kind" in stored) return { proposed: stored.project, policy: stored.policy };
   return { proposed: stored, policy: null };
+}
+
+function validateStoredConfirmation(
+  proposalText: string,
+  original: AIProjectContext,
+  acknowledgeDeletions: boolean,
+): TransformedProject {
+  const { proposed, policy } = parseStoredProposal(proposalText);
+  if (policy) {
+    validateRecommendedPromptOperations(policy.recommendedPromptId ?? undefined, {
+      operations: policy.operationPlan,
+      requiresClarification: false,
+    });
+  }
+  assertDestructiveAcknowledged(policy, acknowledgeDeletions);
+  if (proposed.status) assertTransformAllowed(proposed.status);
+  validateTransformedProject(original, proposed, {
+    allowDeletions: (policy?.permissions.delete.length ?? 0) > 0,
+    policy: policy ?? undefined,
+  });
+  return proposed;
 }
 
 function assertTransformAllowed(status: string, role?: ProjectSnapshot["project"]["accessRole"]) {
@@ -150,6 +431,7 @@ function transformationPrompt(
   record: ProjectSnapshot,
   original: AIProjectContext,
   instruction: string,
+  recommendedPromptId?: RecommendedPromptId,
 ) {
   const milestones = record.milestones.map(({ title, description, dueDate, status }) => ({
     title,
@@ -157,7 +439,11 @@ function transformationPrompt(
     dueDate,
     status,
   }));
-  return buildProjectTransformationPrompt({ ...original, milestones }, instruction);
+  return buildProjectTransformationPrompt(
+    { ...original, milestones },
+    instruction,
+    recommendedPromptId,
+  );
 }
 
 function generatedIds(items: { id: string | null; ref: string | null }[]) {
@@ -258,276 +544,6 @@ function confirmationError(error: unknown): never {
   throw error;
 }
 
-function updatedTask(
-  task: TransformedProject["tasks"][number],
-  original: AIProjectContext["tasks"][number],
-) {
-  const fields = [
-    ["title", task.title, original.title],
-    ["description", task.description, original.description],
-    ["priority", task.priority, original.priority],
-    ["status", task.status, original.status],
-    ["estimatedMinutes", task.estimatedMinutes, original.estimatedMinutes],
-    ["phaseId", task.phaseId, original.phaseId],
-    ["startDate", task.startDate, original.startDate],
-    ["dueDate", task.dueDate, original.dueDate],
-    ["dependencies", task.dependencies, original.dependencies],
-  ]
-    .filter(([, next, previous]) => JSON.stringify(next) !== JSON.stringify(previous))
-    .map(([field]) => field);
-  return fields.length ? { type: "task", id: task.id, title: task.title, fields } : undefined;
-}
-
-function changeSummary(original: AIProjectContext, proposal: TransformedProject) {
-  const oldTasks = new Map(original.tasks.map((task) => [task.id, task]));
-  const oldPhases = new Map(original.phases.map((phase) => [phase.id, phase]));
-  const added = [
-    ...proposal.phases
-      .filter((phase) => phase.id === null)
-      .map((phase) => ({ type: "phase", name: phase.name })),
-    ...proposal.tasks
-      .filter((task) => task.id === null)
-      .map((task) => ({ type: "task", title: task.title })),
-    ...(proposal.newMilestones ?? []).map((item) => ({
-      type: "milestone",
-      title: `${item.title} (due ${item.dueDate})`,
-    })),
-  ];
-  const updated = proposal.tasks.flatMap((task) => {
-    if (!task.id) return [];
-    const old = oldTasks.get(task.id);
-    if (!old) return [];
-    const change = updatedTask(task, old);
-    if (!change) return [];
-    return [change];
-  });
-  for (const phase of proposal.phases) {
-    if (!phase.id) continue;
-    const old = oldPhases.get(phase.id);
-    if (!old) continue;
-    const fields: string[] = [];
-    if (phase.name !== old.name) fields.push("name");
-    if (phase.description !== old.description) fields.push("description");
-    if (fields.length) updated.push({ type: "phase", id: phase.id, title: phase.name, fields });
-  }
-  const oldIds = new Set([...oldPhases.keys(), ...oldTasks.keys()]);
-  const nextIds = new Set([...entityIds(proposal.phases), ...entityIds(proposal.tasks)]);
-  return { added, updated, removed: [...oldIds].filter((id) => !nextIds.has(id)) };
-}
-
-function entityIds(entities: { id: string | null }[]) {
-  const ids: string[] = [];
-  for (const entity of entities) {
-    if (entity.id) ids.push(entity.id);
-  }
-  return ids;
-}
-
-interface TransformationChange {
-  type: string;
-  entityId: string | null;
-  entityName: string;
-  field: string;
-  before: unknown;
-  after: unknown;
-}
-
-function compareFields(
-  changes: TransformationChange[],
-  input: {
-    type: string;
-    entityId: string | null;
-    entityName: string;
-    before: Record<string, unknown>;
-    after: Record<string, unknown>;
-    fields: string[];
-  },
-) {
-  for (const field of input.fields) {
-    if (JSON.stringify(input.before[field]) !== JSON.stringify(input.after[field]))
-      changes.push({
-        type: input.type,
-        entityId: input.entityId,
-        entityName: input.entityName,
-        field,
-        before: input.before[field],
-        after: input.after[field],
-      });
-  }
-}
-
-function fieldChanges(
-  original: AIProjectContext,
-  proposal: TransformedProject,
-): TransformationChange[] {
-  const changes: TransformationChange[] = [];
-  compareFields(changes, {
-    type: "PROJECT_UPDATED",
-    entityId: null,
-    entityName: proposal.name,
-    before: original.project,
-    after: proposal,
-    fields: ["name", "description", "status", "priority", "startDate", "dueDate", "color", "icon"],
-  });
-  appendPhaseChanges(changes, original.phases, proposal.phases);
-  appendTaskChanges(changes, original.tasks, proposal.tasks);
-  return changes;
-}
-
-function appendPhaseChanges(
-  changes: TransformationChange[],
-  original: AIProjectContext["phases"],
-  proposed: TransformedProject["phases"],
-) {
-  const oldPhases = new Map(original.map((phase) => [phase.id, phase]));
-  for (const phase of proposed) {
-    const old = phase.id ? oldPhases.get(phase.id) : undefined;
-    if (old)
-      compareFields(changes, {
-        type: "PHASE_UPDATED",
-        entityId: phase.id,
-        entityName: phase.name,
-        before: old,
-        after: phase,
-        fields: ["name", "description", "startDate", "dueDate", "position", "isOnHold"],
-      });
-    else
-      changes.push({
-        type: "PHASE_ADDED",
-        entityId: null,
-        entityName: phase.name,
-        field: "entity",
-        before: null,
-        after: phase,
-      });
-  }
-  for (const phase of original) {
-    if (!proposed.some((item) => item.id === phase.id))
-      changes.push({
-        type: "PHASE_DELETED",
-        entityId: phase.id,
-        entityName: phase.name,
-        field: "entity",
-        before: phase,
-        after: null,
-      });
-  }
-}
-
-function appendTaskChanges(
-  changes: TransformationChange[],
-  original: AIProjectContext["tasks"],
-  proposed: TransformedProject["tasks"],
-) {
-  const oldTasks = new Map(original.map((task) => [task.id, task]));
-  for (const task of proposed) {
-    const old = task.id ? oldTasks.get(task.id) : undefined;
-    if (old)
-      compareFields(changes, {
-        type: "TASK_UPDATED",
-        entityId: task.id,
-        entityName: task.title,
-        before: old,
-        after: task,
-        fields: [
-          "title",
-          "description",
-          "status",
-          "priority",
-          "estimatedMinutes",
-          "startDate",
-          "dueDate",
-          "phaseId",
-          "dependencies",
-        ],
-      });
-    else
-      changes.push({
-        type: "TASK_ADDED",
-        entityId: null,
-        entityName: task.title,
-        field: "entity",
-        before: null,
-        after: task,
-      });
-  }
-  for (const task of original) {
-    if (!proposed.some((item) => item.id === task.id))
-      changes.push({
-        type: "TASK_DELETED",
-        entityId: task.id,
-        entityName: task.title,
-        field: "entity",
-        before: task,
-        after: null,
-      });
-  }
-}
-
-interface SaveProposalResponseInput {
-  repository: ReturnType<typeof createProjectAiRepository>;
-  ownerId: string;
-  projectId: string;
-  originalSnapshot: string;
-  projectRevision: number;
-  original: AIProjectContext;
-  summary: string;
-  result: TransformedProject;
-  intent: TransformationIntent;
-  policy: OperationPolicy;
-  includeDebug: boolean;
-  startedAt: number;
-  instruction: string;
-}
-
-async function saveProposalResponse(input: SaveProposalResponseInput) {
-  const proposalId = crypto.randomUUID();
-  await input.repository.saveProposal({
-    id: proposalId,
-    ownerId: input.ownerId,
-    projectId: input.projectId,
-    originalSnapshot: input.originalSnapshot,
-    projectRevision: input.projectRevision,
-    proposal: {
-      kind: "planie-transformation-v1",
-      project: input.result,
-      intent: input.intent,
-      policy: input.policy,
-    },
-    expiresAt: Date.now() + PROPOSAL_TTL_MS,
-  });
-  const expiresAt = new Date(Date.now() + PROPOSAL_TTL_MS).toISOString();
-  const response = {
-    proposalId,
-    summary: input.summary,
-    originalProject: input.original,
-    proposedProject: { project: input.result },
-    changes: changeSummary(input.original, input.result),
-    fieldChanges: fieldChanges(input.original, input.result),
-    expiresAt,
-  };
-  if (!input.includeDebug) return response;
-  return {
-    ...response,
-    debug: {
-      provider: "Gemini",
-      model: undefined,
-      durationMs: Date.now() - input.startedAt,
-      generatedAt: new Date().toISOString(),
-      responseStatus: "success",
-      stages: {
-        projectContext: input.original,
-        userInstruction: input.instruction,
-        rawProviderResponse: null,
-        parsedStructuredJson: input.result,
-        zodValidation: "passed",
-        domainValidation: "passed",
-        finalProposedProject: input.result,
-      },
-    },
-  };
-}
-
 export function createProjectAiService(database: Database, provider: AIProvider) {
   const repository = createProjectAiRepository(database);
   async function pendingProposal(ownerId: string, projectId: string, proposalId: string) {
@@ -537,13 +553,25 @@ export function createProjectAiService(database: Database, provider: AIProvider)
     return proposal;
   }
   return {
-    async generate(ownerId: string, projectId: string, instruction: string, includeDebug = false) {
+    async generate(
+      ownerId: string,
+      projectId: string,
+      options: {
+        instruction: string;
+        includeDebug?: boolean;
+        recommendedPromptId?: RecommendedPromptId;
+      },
+    ) {
+      const { instruction, includeDebug = false, recommendedPromptId } = options;
       const startedAt = Date.now();
       const record = await loadProjectSnapshot(database, ownerId, projectId);
       if (!record) throw new NotFoundError("PROJECT_NOT_FOUND", NOT_FOUND);
       assertTransformAllowed(record.project.status, record.project.accessRole);
       const original = contextFrom(record);
-      const prompt = transformationPrompt(record, original, instruction);
+      const prompt = transformationPrompt(record, original, instruction, recommendedPromptId);
+      if (includeDebug) {
+        console.warn("[AI Debug] Full project transformation prompt sent to Gemini:\n" + prompt);
+      }
       if (new TextEncoder().encode(prompt).byteLength > 64 * 1024) {
         throw new AppError(
           "AI_PROJECT_TOO_LARGE",
@@ -560,12 +588,13 @@ export function createProjectAiService(database: Database, provider: AIProvider)
         })
         .catch(mapAiProviderError);
       const { summary, project: providerResult, intent: aiIntent } = generated;
-      const { result, intent, policy } = prepareProposal(
+      const { result, intent, policy } = prepareProposal({
         original,
         providerResult,
         instruction,
         aiIntent,
-      );
+        recommendedPromptId,
+      });
       return saveProposalResponse({
         repository,
         ownerId,
@@ -580,6 +609,7 @@ export function createProjectAiService(database: Database, provider: AIProvider)
         includeDebug,
         startedAt,
         instruction,
+        recommendedPromptId,
       });
     },
     async confirm(
@@ -602,13 +632,11 @@ export function createProjectAiService(database: Database, provider: AIProvider)
         await pendingProposal(ownerId, projectId, proposalId);
         throw staleProposal();
       }
-      const { proposed, policy: storedPolicy } = parseStoredProposal(proposalRecord.proposal);
-      assertDestructiveAcknowledged(storedPolicy, acknowledgeDeletions);
-      if (proposed.status) assertTransformAllowed(proposed.status);
-      validateTransformedProject(original, proposed, {
-        allowDeletions: (storedPolicy?.permissions.delete.length ?? 0) > 0,
-        policy: storedPolicy ?? undefined,
-      });
+      const proposed = validateStoredConfirmation(
+        proposalRecord.proposal,
+        original,
+        acknowledgeDeletions,
+      );
       const taskIds = generatedIds(proposed.tasks);
       const phaseIds = generatedIds(proposed.phases);
       await repository

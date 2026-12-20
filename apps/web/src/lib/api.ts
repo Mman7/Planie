@@ -96,6 +96,8 @@ export type ApiDependency = {
 
 export interface ProjectTransformationResponse {
   proposalId: string;
+  recommendedPromptId?:
+    "organize-phases" | "fill-gaps" | "break-down-tasks" | "improve-sequence" | null;
   summary: string;
   originalProject: {
     phases: { id: string; name: string }[];
@@ -109,16 +111,24 @@ export interface ProjectTransformationResponse {
         id: string | null;
         ref?: string | null;
         name: string;
+        description: string | null;
         startDate: string | null;
         dueDate: string | null;
+        position?: number;
+        isOnHold?: boolean;
       }[];
       tasks: {
         id: string | null;
         phaseId?: string | null;
         phaseRef?: string | null;
         title: string;
-        startDate: string;
-        dueDate: string;
+        description: string | null;
+        status: string;
+        priority: string;
+        estimatedMinutes: number | null;
+        startDate: string | null;
+        dueDate: string | null;
+        dependencies: string[];
       }[];
     };
   };
@@ -135,6 +145,32 @@ export interface ProjectTransformationResponse {
     before: unknown;
     after: unknown;
   }[];
+  orderingChanges: {
+    entityType: "phase" | "task";
+    entityId: string;
+    entityTitle: string;
+    fromPosition: number;
+    toPosition: number;
+    phaseName?: string;
+  }[];
+  dependencyChanges: {
+    action: "ADDED" | "REMOVED";
+    taskTitle: string;
+    dependsOnTitle: string;
+  }[];
+  taskReplacements: {
+    operation: "SPLIT_REPLACE";
+    destructive: true;
+    originalTaskId: string;
+    originalTaskTitle: string;
+    replacementTasks: { ref: string; title: string }[];
+    dependencyMapping: {
+      incoming: string[];
+      outgoing: string[];
+      firstReplacementRef: string;
+      finalReplacementRef: string;
+    };
+  }[];
   debug?: {
     provider: string;
     model?: string;
@@ -146,10 +182,16 @@ export interface ProjectTransformationResponse {
   expiresAt: string;
 }
 
-export function generateProjectTransformation(projectId: string, instruction: string) {
+export type RecommendedPromptId = NonNullable<ProjectTransformationResponse["recommendedPromptId"]>;
+
+export function generateProjectTransformation(
+  projectId: string,
+  instruction: string,
+  recommendedPromptId?: RecommendedPromptId,
+) {
   return request<ProjectTransformationResponse>(`/api/projects/${projectId}/ai/transform`, {
     method: "POST",
-    body: JSON.stringify({ instruction }),
+    body: JSON.stringify({ instruction, recommendedPromptId }),
   });
 }
 
@@ -174,9 +216,21 @@ export function rejectProjectTransformation(projectId: string, proposalId: strin
 export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers);
   if (init?.body) headers.set("Content-Type", "application/json");
-  let response: Response;
+  const response = await fetchApi(path, init, headers);
+  const payload = (await response.json().catch(() => null)) as
+    ApiResponse<T> | { error?: { code?: string; message?: string }; message?: string } | null;
+  if (!response.ok) throwApiResponseError(response, payload);
+  if (response.status === 204) return undefined as T;
+  return (payload as ApiResponse<T>).data;
+}
+
+async function fetchApi(
+  path: string,
+  init: RequestInit | undefined,
+  headers: Headers,
+): Promise<Response> {
   try {
-    response = await fetch(`${API_URL}${path}`, {
+    return await fetch(`${API_URL}${path}`, {
       ...init,
       credentials: "include",
       headers,
@@ -184,14 +238,15 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   } catch (error) {
     throw new Error(`Unable to reach the API at ${API_URL}. ${getErrorMessage(error)}`);
   }
-  const payload = (await response.json().catch(() => null)) as
-    ApiResponse<T> | { error?: { message?: string }; message?: string } | null;
-  if (!response.ok) {
-    reportSessionExpired(response);
-    throw new Error(payload && "error" in payload ? payload.error?.message : "Request failed");
-  }
-  if (response.status === 204) return undefined as T;
-  return (payload as ApiResponse<T>).data;
+}
+
+function throwApiResponseError(
+  response: Response,
+  payload:
+    ApiResponse<unknown> | { error?: { code?: string; message?: string }; message?: string } | null,
+): never {
+  reportSessionExpired(response);
+  throw new Error(payload && "error" in payload ? payload.error?.message : "Request failed");
 }
 
 function getErrorMessage(error: unknown) {

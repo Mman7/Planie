@@ -106,18 +106,60 @@ The first production build found a missing Suspense boundary on the invitation r
 - [x] BEHAVIOR-002 — P1, operation policy persistence. Derive backend policies from the original project, classified intent, and authenticated user. Persist validated operation plans and policy/prompt versions with proposals. Legacy proposals must not receive broader permissions.
 - [x] BEHAVIOR-003 — P1, field-level integrity. Independently compare original and proposed snapshots. Reject missing existing records, unauthorized field changes, invalid scope, unauthorized deletion, and duplicate or replaced identities.
 - [x] BEHAVIOR-004 — P1, confirmation-time enforcement. Remove generic `allowDeletions: true` confirmation behavior. Reapply the stored operation policy and revalidate every proposal immediately before transactional persistence.
-- [ ] BEHAVIOR-005 — P1, operation semantics. Implement policy-aware ADD, UPDATE, REMOVE, SPLIT_PHASE, SPLIT_TASK, MERGE_PHASE, MERGE_TASK, MOVE, REORDER, RESCHEDULE, and DUPLICATE behavior with explicit destructive approval.
+- [ ] BEHAVIOR-005 — P1, operation semantics. Complete policy-aware planners for all canonical ADD, UPDATE, REMOVE, SPLIT, MERGE, MOVE, REORDER, RESCHEDULE, and DUPLICATE operations. The four recommended Project Transformation prompt IDs are now sent by Web and enforced by the backend; standalone operation coverage remains incomplete.
 - [ ] BEHAVIOR-006 — P1, relationship preservation. Preserve labels, comments, dependencies, phase associations, milestones, and supported project relationships unless explicitly authorized to change them.
 - [ ] BEHAVIOR-007 — P1, change preview. Replace low-level field lists with shared Web/Mobile category summaries for additions, updates, moves, reorder, removals, dependencies, milestones, and schedules.
 - [ ] BEHAVIOR-008 — P1, comments and labels context. Add the minimum labels/comments context needed for accurate transformations without exposing secrets or internal ownership metadata.
 - [x] BEHAVIOR-009 — P2, policy/prompt versioning. Persist global, operation, policy, and prompt versions. Reject or regenerate incompatible pending proposals safely.
 - [ ] BEHAVIOR-010 — P1, regression/security testing. Cover semantic intent synonyms, multi-operation plans, split/merge preservation, missing records, unauthorized fields/deletion, stale/replayed proposals, ownership, transactions, and completed-task acknowledgment.
+- [x] BEHAVIOR-011 — P1, Recommended Prompt behavior. The four prompt IDs now have operation-specific scope and rules; the backend receives and enforces the selected ID against the original snapshot and final proposal.
+- [x] BEHAVIOR-012 — P1, split replacement safety. Stored policy controls split replacement; replacement mappings, proposal-local refs and snapshot-derived dependency migration are validated, and destructive confirmation is required before transactional persistence.
+- [x] BEHAVIOR-013 — P1, shared proposal contract. Web and Mobile now receive and display replacement, dependency, ordering and schedule changes; Mobile also forwards deletion acknowledgment.
 
-## 11. Deferred Decisions
+## 11. AI Agent Architecture Assessment
+
+Assessment date: 2026-12-19.
+
+The implementation now has 10 logical AI responsibility layers: orchestration, semantic intent, target resolution, operation planning, behavior rules, operation policy, deterministic validation, project context, scheduling, and human proposal approval. These are responsibility boundaries, not separate runtime agents.
+
+Implemented in the current codebase:
+
+- Project Transformation and Assistant use Generate/Preview/Confirm/Reject lifecycle boundaries.
+- Gemini receives bounded, project-scoped, structured context and cannot directly access D1 or persist changes.
+- Project AI stores operation intent, policy, prompt/policy versions, original snapshots and expiry with proposals.
+- Confirmation revalidates ownership, expiry, project revision and the stored proposal.
+- Destructive confirmations are acknowledged explicitly and legacy proposals do not receive a generic deletion bypass.
+- Canonical operation variants exist for phase/task split, merge, move, reorder, reschedule and duplicate operations.
+- An independent target-resolution service resolves exact IDs/names, simple scope, obvious large tasks and ambiguity/no-match outcomes.
+- Deterministic validators protect project scope, IDs, completed tasks, dates, relationships and dependency cycles.
+- The Scheduling Engine remains the authority for working-time and dependency calculations.
+- Assistant read tools are separate from mutating proposal tools.
+
+Remaining P1 gaps:
+
+- Complete policy-aware operation planners for distinct split, merge, move, reorder, reschedule and duplicate behavior.
+- Expand contextual target references beyond explicit names, IDs and simple scope words.
+- Preserve labels, comments and milestones in the AI proposal validation and preview paths.
+- Expand Web/Mobile preview categories for milestone and schedule details; current previews cover additions, updates, moves, removals, task replacements, ordering, and dependency changes.
+- Add comments and labels as minimum relevant context without exposing ownership metadata.
+- Add ambiguity, missing-target, replay, stale-policy, cross-project and split/merge regression coverage.
+- Complete the broader BEHAVIOR-005 operation planners beyond the recommended prompt paths, especially standalone merge, move, reschedule and duplicate semantics.
+- The task proposal schema has no task position field; task order is represented by array order. Dependency changes do have the canonical `UPDATE_DEPENDENCY` operation and are checked as relationship changes.
+
+Architecture references:
+
+- [Planie AI Agent Data Flow](../ai-agent-data-flow.md)
+- [Planie AI Behavior and Prompt Architecture](../ai-agent-behavior-and-prompts.md)
+- [AI Data Pipeline](../ai-data-pipeline.md)
+- [Planie Assistant](../assistant.md)
+
+The remaining BEHAVIOR-005 through BEHAVIOR-010 items remain the implementation checklist for broader gaps. The recommended prompt, split replacement safety and shared proposal contract work (BEHAVIOR-011 through BEHAVIOR-013) is implemented. No parent-child task relationship or database field is supported or needed.
+
+## 12. Deferred Decisions
 
 - Standalone Calendar scope and navigation. Existing dates and views are in scope for this audit.
 
-## 12. Verification Results
+## 13. Verification Results
 
 Baseline checks started before application changes. AI generation and confirmation coverage uses provider substitutes. The Worker smoke run used an isolated local database.
 
@@ -131,15 +173,11 @@ Baseline checks started before application changes. AI generation and confirmati
 | D1 and local Worker                              | Drizzle metadata passed. Wrangler applied all 16 migrations to a clean temporary local database. Local HTTP returned 200 for health, 401 for an anonymous Inbox request, 200 for sign-up, 201 for project creation, and 200 for the authenticated project plan request.   |
 | Security                                         | No active tracked matches for the checked private-key or Gemini-key signatures. The history scan's sole embedded match was a PKCS#8 format marker in vendored JOSE code. It contained no private key material. The initial production advisory scan returned two reports. |
 
-### Final verification
+### Verification status
 
-- Workspace and explicit web TypeScript passed. Repository ESLint passed.
-- Vitest passed all 113 tests across 11 files. Local D1 integration covered real Better Auth sessions, origin and JSON policy, per-account quota and retry headers, phase and task invariants, and dependency concurrency. The 0014 → 0015 upgrade test retained seeded project and dependency rows.
-- Playwright passed all 50 desktop and mobile cases. Added coverage checks failed sign-in recovery, expired sessions, combined plan reads and retry, an initial AI plan without milestones, and a Timeline save failure. The existing prerendered Dashboard and multi-page creation checks also passed.
-- `pnpm build` passed after the dependency override install. Next.js prerendered the invitation fallback and Wrangler completed the Worker deployment dry-run.
-- The fresh Wrangler D1 migration run applied 0015 successfully. Drizzle metadata and the isolated local HTTP smoke passed. The final production and full dependency scans reported no known vulnerabilities.
-- Remaining verification requires a production-like database copy and large real workloads. A live Gemini request and production deployment were outside the execution scope.
-
+- Current recommended-prompt implementation checks: API, Web and Mobile TypeScript checks passed; focused AI and Assistant Vitest suites passed 96 tests across 8 files.
+- Full repository ESLint passes with one existing warning in `apps/api/src/modules/ai/ai-usage.ts` (`no-console`). The changed AI, Web and Mobile source files pass without lint errors.
+- The broader workspace, browser, database and production-readiness results in the table above were collected during the earlier baseline audit and have not been rerun for the latest AI changes.
 ### Evidence
 
 - [HTTP audit and quota regression](../../apps/api/src/__tests__/api-audit.test.ts)

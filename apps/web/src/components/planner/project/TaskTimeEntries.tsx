@@ -96,13 +96,9 @@ export function TaskTimeEntries({ projectId, taskId, userId, readOnly }: TaskTim
 
   const busy = createMutation.isPending || deleteMutation.isPending;
   const mutationError = createMutation.error ?? deleteMutation.error;
-  const error = query.isError
-    ? "Unable to load time entries"
-    : mutationError instanceof Error
-      ? mutationError.message
-      : mutationError
-        ? "Unable to update the time log"
-        : undefined;
+  let error: string | undefined;
+  if (query.isError) error = "Unable to load time entries";
+  else if (mutationError instanceof Error) error = mutationError.message;
   const log = query.data;
 
   function submit(event: SubmitEvent<HTMLFormElement>) {
@@ -112,7 +108,11 @@ export function TaskTimeEntries({ projectId, taskId, userId, readOnly }: TaskTim
     const minutes = Number(textField(form, "minutes"));
     createMutation.mutate(
       { minutes, date: textField(form, "date") },
-      { onSuccess: () => element.reset() },
+      {
+        onSuccess: () => {
+          element.reset();
+        },
+      },
     );
   }
 

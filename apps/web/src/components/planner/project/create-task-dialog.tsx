@@ -61,6 +61,13 @@ function getInitialCreateForm({
   };
 }
 
+function mergeWatchedCreateForm(
+  watched: Partial<CreateTaskFormValues>,
+  defaults: CreateTaskFormValues,
+): CreateTaskFormValues {
+  return { ...defaults, ...watched };
+}
+
 function hasOutsidePhaseWarning(
   form: CreateTaskFormValues,
   selectedPhase: Project["phases"][number] | undefined,
@@ -93,6 +100,13 @@ export function CreateTaskDialog({
 }) {
   const [showScheduling, setShowScheduling] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const initialForm = getInitialCreateForm({
+    projects,
+    defaultProjectId,
+    defaultPhaseId,
+    currentUserId: currentUser?.id,
+    defaultStatus,
+  });
   const {
     control,
     handleSubmit,
@@ -100,31 +114,14 @@ export function CreateTaskDialog({
     formState: { errors, isSubmitting },
   } = useForm<CreateTaskFormValues>({
     resolver: zodResolver(createTaskFormSchema),
-    defaultValues: getInitialCreateForm({
-      projects,
-      defaultProjectId,
-      defaultPhaseId,
-      currentUserId: currentUser?.id,
-      defaultStatus,
-    }),
+    defaultValues: initialForm,
   });
-  const watchedForm = useWatch({ control });
-  const form: CreateTaskFormValues = {
-    projectId: (watchedForm.projectId ?? defaultProjectId) || (projects[0]?.id ?? ""),
-    title: watchedForm.title ?? "",
-    description: watchedForm.description ?? "",
-    phaseId: watchedForm.phaseId ?? defaultPhaseId ?? NO_PHASE_VALUE,
-    priority: watchedForm.priority ?? Priority.Medium,
-    status: watchedForm.status ?? defaultStatus,
-    assigneeId: watchedForm.assigneeId ?? currentUser?.id ?? UNASSIGNED_USER,
-    startDate: watchedForm.startDate ?? "",
-    dueDate: watchedForm.dueDate ?? "",
-    estimatedMinutes: watchedForm.estimatedMinutes ?? "",
-  };
+  const form = mergeWatchedCreateForm(useWatch({ control }), initialForm);
 
   const phases = projects.find((item) => item.id === form.projectId)?.phases ?? [];
   const selectedPhase = phases.find((item) => item.id === form.phaseId);
   const outsidePhaseWarning = hasOutsidePhaseWarning(form, selectedPhase);
+  const displayError = error ?? Object.values(errors)[0]?.message;
 
   const patchForm = (patch: Partial<CreateTaskFormValues>) => {
     for (const [key, value] of Object.entries(patch)) {
@@ -173,9 +170,9 @@ export function CreateTaskDialog({
             }}
             onPatch={patchForm}
           />
-          {(error || Object.values(errors)[0]) && (
+          {displayError && (
             <p className="text-xs text-red-600" role="alert">
-              {error ?? Object.values(errors)[0]?.message}
+              {displayError}
             </p>
           )}
         </div>
