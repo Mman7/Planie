@@ -1,79 +1,74 @@
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import process from "node:process";
-import { URL } from "node:url";
 
-const apiUrl = process.env.API_URL ?? "http://localhost:8787";
-const seedTarget = new URL(apiUrl);
-if (
-  !["http:", "https:"].includes(seedTarget.protocol) ||
-  !["localhost", "127.0.0.1", "[::1]"].includes(seedTarget.hostname)
-) {
-  throw new Error("The demo seed cleanup requires a loopback API_URL.");
-}
-
-const origin = process.env.CORS_ORIGIN ?? "http://localhost:3000";
-const credentials = {
-  email: process.env.SEED_EMAIL ?? "demo@ai-project-planner.local",
-  password: process.env.SEED_PASSWORD ?? "DemoPlanner123!",
-};
-const seededProjects = new Map([
-  ["Mobile App Launch", "Launch a booking app for local fitness classes."],
-  ["Website Redesign", "Create a clearer marketing site for a growing studio."],
-  [
-    "Task Split Replacement Demo",
-    "A focused sample project for trying project-wide AI task breakdown and replacement dependency mapping.",
-  ],
-]);
-
-let cookie = "";
-
-function updateCookie(response) {
-  const cookies = response.headers.getSetCookie?.() ?? [];
-  if (cookies.length > 0) cookie = cookies.map((value) => value.split(";", 1)[0]).join("; ");
-}
-
-async function request(path, options = {}) {
-  const headers = new globalThis.Headers(options.headers);
-  if (!headers.has("origin")) headers.set("origin", origin);
-  if (options.body && !headers.has("content-type")) headers.set("content-type", "application/json");
-  if (cookie) headers.set("cookie", cookie);
-
-  const response = await globalThis.fetch(`${apiUrl}${path}`, {
-    ...options,
-    headers,
-    redirect: "error",
-  });
-  updateCookie(response);
-  return readResponse(response, path, options);
-}
-
-async function readResponse(response, path, options) {
-  const body = await response.json().catch(() => null);
-  if (!response.ok) {
-    const message = body?.error?.message ?? body?.message ?? response.statusText;
-    throw new Error(`${options.method ?? "GET"} ${path} failed (${response.status}): ${message}`);
-  }
-  return body;
-}
-
-async function authenticate() {
-  const signIn = await request("/api/auth/sign-in/email", {
-    method: "POST",
-    body: JSON.stringify(credentials),
-  });
-  if (!signIn) throw new Error("Unable to authenticate the configured seed account.");
-}
-
-try {
-  await authenticate();
-  const projects = (await request("/api/projects?limit=100")).data.items;
-  const matches = projects.filter(
-    (project) => seededProjects.get(project.name) === project.description,
+function execute(command, json = false) {
+  const tempDir = mkdtempSync(join(tmpdir(), "planner-cleanup-"));
+  const sqlFile = join(tempDir, "cleanup.sql");
+  writeFileSync(sqlFile, command, "utf8");
+  const result = spawnSync(
+    "pnpm",
+    [
+      "exec",
+      "wrangler",
+      "d1",
+      "execute",
+      "ai-project-planner-db",
+      "--local",
+      "--config",
+      "wrangler.jsonc",
+      ...(json ? ["--json"] : []),
+      "--file",
+      sqlFile,
+    ],
+    {
+      cwd: process.cwd(),
+      encoding: "utf8",
+      stdio: json ? ["ignore", "pipe", "inherit"] : "inherit",
+      shell: process.platform === "win32",
+    },
   );
-  for (const project of matches) {
-    await request(`/api/projects/${project.id}`, { method: "DELETE" });
+
+  rmSync(tempDir, { recursive: true, force: true });
+  if (result.error) throw result.error;
+  if (result.status !== 0) {
+    if (result.stderr) process.stderr.write(result.stderr);
+    process.exit(result.status ?? 1);
   }
-} catch (error) {
-  process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
-  process.stderr.write(`Make sure the API is running at ${apiUrl} and the seed account exists.\n`);
-  process.exitCode = 1;
+  return json ? result.stdout : undefined;
 }
+
+// Keep SQLite internals and Wrangler's migration ledger; clear all application
+// tables discovered from the local database so new tables are included too.
+const output = execute(
+  "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT IN ('d1_migrations', '__drizzle_migrations') ORDER BY name;",
+  true,
+);
+const parsed = JSON.parse(output);
+const tables = [];
+function collectTableNames(value) {
+  if (Array.isArray(value)) {
+    for (const item of value) collectTableNames(item);
+  } else if (value && typeof value === "object") {
+    if (typeof value.name === "string") tables.push(value.name);
+    for (const item of Object.values(value)) collectTableNames(item);
+  }
+}
+collectTableNames(parsed);
+const uniqueTables = [...new Set(tables)];
+
+if (uniqueTables.length === 0) {
+  throw new Error("No application tables found in the local D1 database.");
+}
+
+const clearCommand = uniqueTables
+  .map((table) => {
+    console.log(`Clearing ${table}...`);
+    return `DELETE FROM \"${table.replaceAll('"', '""')}\"`;
+  })
+  .join(";\n");
+execute(`${clearCommand};`);
+
+console.log("Local database data cleared. Tables and migration history were preserved.");

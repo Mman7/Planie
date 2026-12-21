@@ -1,3 +1,5 @@
+// This script seeds the API with demo data for local development and testing.
+// this script require the backend api runnning for make sure the data is seeded correctly.
 import process from "node:process";
 
 const apiUrl = process.env.API_URL ?? "http://localhost:8787";
@@ -16,6 +18,15 @@ const credentials = {
 };
 
 let cookie = "";
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+function requireUuid(id, entity) {
+  if (typeof id !== "string" || !UUID_PATTERN.test(id)) {
+    throw new Error(`The API returned an invalid ${entity} ID: ${String(id)}`);
+  }
+  return id;
+}
 
 function updateCookie(response) {
   const cookies = response.headers.getSetCookie?.() ?? [];
@@ -41,6 +52,7 @@ async function request(path, options = {}) {
 }
 
 async function authenticate() {
+  console.log(`Authenticating demo account ${credentials.email}...`);
   const signUp = await fetch(`${apiUrl}/api/auth/sign-up/email`, {
     method: "POST",
     headers: { "content-type": "application/json", origin },
@@ -50,22 +62,27 @@ async function authenticate() {
   updateCookie(signUp);
 
   if (signUp.ok) {
+    console.log("Created demo account and signed in.");
     return;
   }
 
+  console.log("Demo account already exists; signing in...");
   await request("/api/auth/sign-in/email", {
     method: "POST",
     body: JSON.stringify({ email: credentials.email, password: credentials.password }),
   });
+  console.log("Signed in.");
 }
 
 async function createProject(project) {
   const projects = (await request("/api/projects?limit=100")).data.items;
   const existing = projects.find((item) => item.name === project.name);
   if (existing) {
+    console.log(`Skipping project "${project.name}" (already exists).`);
     return;
   }
 
+  console.log(`Creating project "${project.name}"...`);
   const createdProject = (
     await request("/api/projects", {
       method: "POST",
@@ -81,9 +98,11 @@ async function createProject(project) {
       }),
     })
   ).data;
+  requireUuid(createdProject.id, "project");
 
   const phaseIds = {};
   for (const phase of project.phases) {
+    console.log(`  Creating phase "${phase.name}"...`);
     const createdPhase = (
       await request(`/api/projects/${createdProject.id}/phases`, {
         method: "POST",
@@ -92,15 +111,16 @@ async function createProject(project) {
           description: phase.description,
           position: phase.position,
           startDate: phase.startDate,
-          endDate: phase.endDate,
+          endDate: phase.endDate ?? phase.dueDate,
         }),
       })
     ).data;
-    phaseIds[phase.key] = createdPhase.id;
+    phaseIds[phase.key] = requireUuid(createdPhase.id, "phase");
   }
 
   const taskIds = {};
   for (const task of project.tasks) {
+    console.log(`  Creating task "${task.title}"...`);
     const createdTask = (
       await request(`/api/projects/${createdProject.id}/tasks`, {
         method: "POST",
@@ -118,10 +138,11 @@ async function createProject(project) {
         }),
       })
     ).data;
-    taskIds[task.key] = createdTask.id;
+    taskIds[task.key] = requireUuid(createdTask.id, "task");
   }
 
   for (const dependency of project.dependencies) {
+    console.log(`  Adding dependency for "${dependency.taskKey}"...`);
     await request(
       `/api/projects/${createdProject.id}/tasks/${taskIds[dependency.taskKey]}/dependencies`,
       {
@@ -130,6 +151,7 @@ async function createProject(project) {
       },
     );
   }
+  console.log(`Created project "${project.name}".`);
 }
 
 const projects = [
@@ -429,6 +451,7 @@ const projects = [
 try {
   await authenticate();
   for (const project of projects) await createProject(project);
+  console.log("Demo seed completed.");
 } catch (error) {
   process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
   process.stderr.write(

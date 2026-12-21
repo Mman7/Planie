@@ -89,6 +89,7 @@ export default defineConfig([
 
   globalIgnores([
     "apps/api/scripts/seed.mjs",
+    "apps/api/scripts/seed-cleanup.mjs",
     "**/node_modules/**",
     "**/.next/**",
     "apps/mobile/.expo/**",
