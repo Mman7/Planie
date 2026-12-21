@@ -26,6 +26,15 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Spinner } from "@/components/ui/spinner";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+  type Option,
+} from "@/components/ui/select";
 import { ScreenState } from "@/components/ui/ScreenState";
 import { Text } from "@/components/ui/text";
 import { ProjectRole } from "@/constants/enums";
@@ -392,6 +401,7 @@ function ProjectHeaderBlock({
 function TransformWithAiCard({ projectId, onClose }: { projectId: string; onClose: () => void }) {
   const queryClient = useQueryClient();
   const [instruction, setInstruction] = useState("");
+  const [quickPrompt, setQuickPrompt] = useState<Option>();
   const [proposal, setProposal] = useState<ProjectTransformation | null>(null);
 
   const generate = useMutation({
@@ -448,29 +458,94 @@ function TransformWithAiCard({ projectId, onClose }: { projectId: string; onClos
     <Card>
       <CardContent className="gap-3">
         <View className="gap-1.5">
+          <Label>Quick prompt</Label>
+          <Select
+            value={quickPrompt}
+            onValueChange={(value) => {
+              setQuickPrompt(value);
+              const prompt = RECOMMENDED_TRANSFORM_PROMPTS.find(
+                (item) => item.id === value?.value,
+              );
+              if (prompt) setInstruction(prompt.instruction);
+            }}
+          >
+            <SelectTrigger aria-label="Recommended quick prompt">
+              <SelectValue placeholder="Choose a recommendation" />
+            </SelectTrigger>
+            <SelectContent>
+              {RECOMMENDED_TRANSFORM_PROMPTS.map((prompt) => (
+                <SelectItem key={prompt.id} value={prompt.id} label={prompt.label}>
+                  {prompt.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Text className="text-xs text-muted-foreground">
+            Choosing a prompt fills the instruction. You can edit it before generating.
+          </Text>
+        </View>
+        <View className="gap-1.5">
           <Label nativeID="transform-ai-label">Transform project with AI</Label>
           <Input
             aria-labelledby="transform-ai-label"
             placeholder="e.g. Split phase 1 into smaller tasks"
             value={instruction}
-            onChangeText={setInstruction}
+            onChangeText={(value) => {
+              setQuickPrompt(undefined);
+              setInstruction(value);
+            }}
           />
         </View>
         <View className="flex-row items-center gap-2.5">
           <Button
             className="flex-1"
-            title={generate.isPending ? "Generating…" : "Generate"}
             disabled={generate.isPending || !instruction.trim()}
             onPress={() => {
               generate.mutate();
             }}
-          />
+          >
+            {generate.isPending ? (
+              <>
+                <Spinner color={colors.light.primaryForeground} label="Generating AI changes" />
+                <Text>Generating…</Text>
+              </>
+            ) : (
+              <Text>Generate</Text>
+            )}
+          </Button>
           <Button className="flex-1" title="Cancel" variant="secondary" onPress={onClose} />
         </View>
       </CardContent>
     </Card>
   );
 }
+
+const RECOMMENDED_TRANSFORM_PROMPTS = [
+  {
+    id: "organize-phases",
+    label: "Split into clear project phases",
+    instruction:
+      "Split this project into a small number of reasonable, logically ordered phases. Keep existing tasks where possible, assign them to the best-fitting phase, and add only tasks needed to make the phases coherent.",
+  },
+  {
+    id: "fill-gaps",
+    label: "Add missing tasks",
+    instruction:
+      "Review this project and add the important missing tasks needed to complete it. Place each task in the most appropriate existing phase, creating a phase only if necessary.",
+  },
+  {
+    id: "break-down-tasks",
+    label: "Break down large tasks",
+    instruction:
+      "Identify tasks that are too broad and break them into smaller, actionable tasks while preserving the project's overall structure.",
+  },
+  {
+    id: "improve-sequence",
+    label: "Improve task sequencing",
+    instruction:
+      "Review the order of the project's phases and tasks, then arrange them into a practical sequence that reflects their dependencies.",
+  },
+] as const;
 
 function ProjectDetails({
   projectId,
