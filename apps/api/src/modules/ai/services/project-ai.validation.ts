@@ -49,6 +49,11 @@ function validatePhases(
       "INVALID_PHASE_REF",
       "New phases need a proposal reference",
     );
+    assert(
+      (phase.id !== null && phase.ref === null) || (phase.id === null && phase.ref !== null),
+      "INVALID_PHASE_IDENTITY",
+      "Existing phases must retain their ID and new phases must use a temporary reference",
+    );
     const old = phase.id ? existing.get(phase.id) : undefined;
     if (phase.id) assert(Boolean(old), "INVALID_PHASE_ID", "Phase does not belong to this project");
   }
@@ -383,7 +388,7 @@ function validateExistingPhaseFields(
   policy: OperationPolicy,
 ): void {
   const originals = new Map(original.map((phase) => [phase.id, phase]));
-  const phaseFields = ["name", "description", "startDate", "dueDate", "isOnHold"];
+  const phaseFields = ["name", "description", "startDate", "dueDate", "isOnHold", "position"];
   for (const phase of proposed) {
     if (!phase.id) continue;
     const before = originals.get(phase.id);
@@ -507,6 +512,13 @@ function validateMissingPhases(
   const proposedIds = new Set(proposedPhases.flatMap((phase) => (phase.id ? [phase.id] : [])));
   for (const phase of originalPhases) {
     if (proposedIds.has(phase.id)) continue;
+    if (policy.recommendedPromptId === "organize-phases") {
+      assert(
+        false,
+        "ORGANIZE_PHASE_IDENTITY_MISSING",
+        `ORGANIZE_PHASES proposal must preserve existing Phase ${phase.id}`,
+      );
+    }
     assert(
       policy.permissions.delete.includes(phase.id),
       "UNAUTHORIZED_ENTITY_DELETION",

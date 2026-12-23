@@ -5,6 +5,8 @@ import { validateTransformedProject } from "../services/project-ai.validation";
 import {
   isSplitRequest,
   normalizeSplitTaskReplacements,
+  prepareProposal,
+  validateOperationPlanMatchesInstruction,
   validateRecommendedPromptOperations,
 } from "../services/project-ai.service";
 import type { TransformedProject, TransformationIntent } from "../schemas/project-ai.schema";
@@ -95,6 +97,15 @@ function proposal(): TransformedProject {
   };
 }
 
+function existingOnlyProposal(): TransformedProject {
+  const candidate = proposal();
+  candidate.phases = candidate.phases.filter((phase) => phase.id !== null);
+  candidate.tasks = candidate.tasks
+    .filter((task) => task.id !== null)
+    .map((task) => ({ ...task, startDate: null, dueDate: null }));
+  return candidate;
+}
+
 describe("split task proposals", () => {
   it("detects split instructions", () => {
     expect(isSplitRequest("split all phases into even smaller tasks")).toBe(true);
@@ -140,6 +151,91 @@ describe("split task proposals", () => {
     );
 
     expect(normalized.tasks.some((task) => task.id === "task-1")).toBe(true);
+  });
+
+  it("restores omitted outgoing tasks and migrates their dependency to the final replacement", () => {
+    const dependentTask: AIProjectContext["tasks"][number] = {
+      id: "task-2",
+      phaseId: "phase-1",
+      title: "Deploy API",
+      description: null,
+      status: TaskStatus.Todo,
+      priority: Priority.Medium,
+      estimatedMinutes: null,
+      startDate: null,
+      dueDate: null,
+      dependencies: ["task-1"],
+    };
+    const project = { ...original, tasks: [...original.tasks, dependentTask] };
+    const candidate = existingOnlyProposal();
+    candidate.tasks = [
+      {
+        id: null,
+        ref: "replacement-first",
+        phaseId: "phase-1",
+        phaseRef: null,
+        title: "Define API contract",
+        description: null,
+        status: TaskStatus.Todo,
+        priority: Priority.Medium,
+        estimatedMinutes: null,
+        startDate: null,
+        dueDate: null,
+        dependencies: [],
+      },
+      {
+        id: null,
+        ref: "replacement-final",
+        phaseId: "phase-1",
+        phaseRef: null,
+        title: "Implement API endpoint",
+        description: null,
+        status: TaskStatus.Todo,
+        priority: Priority.Medium,
+        estimatedMinutes: null,
+        startDate: null,
+        dueDate: null,
+        dependencies: ["replacement-first"],
+      },
+    ];
+    const intent: TransformationIntent = {
+      operations: [
+        {
+          operation: "SPLIT_REPLACE",
+          target: { entityType: "TASK", ids: ["task-1"] },
+          scope: "TARGET_ONLY",
+          requestedChanges: ["Split and replace task-1"],
+          destructive: true,
+          explicitlyAuthorizedDeletions: ["task-1"],
+          replacementMappings: [
+            {
+              originalTaskId: "task-1",
+              replacementTaskRefs: ["replacement-first", "replacement-final"],
+              dependencyMapping: {
+                incoming: [],
+                outgoing: ["task-2"],
+                firstReplacementRef: "replacement-first",
+                finalReplacementRef: "replacement-final",
+              },
+            },
+          ],
+        },
+      ],
+      requiresClarification: false,
+    };
+
+    const normalized = normalizeSplitTaskReplacements(
+      project,
+      candidate,
+      "Split task task-1 and replace the original",
+      intent,
+    );
+
+    expect(normalized.tasks.some((task) => task.id === "task-1")).toBe(false);
+    expect(normalized.tasks.find((task) => task.id === "task-2")).toMatchObject({
+      title: "Deploy API",
+      dependencies: ["replacement-final"],
+    });
   });
 
   it("preserves the original task for a normal split", () => {
@@ -387,6 +483,366 @@ describe("semantic operation intent", () => {
 });
 
 describe("operation policy preservation", () => {
+  it.each([
+    ["name", "Build phase", "Delivery phase"],
+    ["description", null, "Prepare and release the deliverable"],
+    ["position", undefined, 1],
+  ])("allows ORGANIZE_PHASES to update phase %s", (field, before, after) => {
+    const candidate = proposal();
+    const existingTask = candidate.tasks.find((item) => item.id === "task-1");
+    if (existingTask) {
+      existingTask.startDate = null;
+      existingTask.dueDate = null;
+    }
+    const phase = candidate.phases.find((item) => item.id === "phase-1");
+    if (!phase) throw new Error("Expected phase fixture");
+    Object.assign(phase, { [field]: after });
+    const policy = resolveOperationPolicy(
+      original,
+      candidate,
+      {
+        operations: [
+          {
+            operation: "UPDATE_PHASE",
+            target: { entityType: "PHASE", ids: ["phase-1"] },
+            scope: "TARGET_ONLY",
+            requestedChanges: [`Update phase ${field}`],
+            destructive: false,
+            explicitlyAuthorizedDeletions: [],
+          },
+          {
+            operation: "ADD_PHASE",
+            target: { entityType: "PHASE", ids: [] },
+            scope: "PROJECT_WIDE",
+            requestedChanges: ["Add a phase if needed"],
+            destructive: false,
+            explicitlyAuthorizedDeletions: [],
+          },
+          {
+            operation: "ADD_TASK",
+            target: { entityType: "TASK", ids: [] },
+            scope: "PROJECT_WIDE",
+            requestedChanges: ["Add task if needed"],
+            destructive: false,
+            explicitlyAuthorizedDeletions: [],
+          },
+        ],
+        requiresClarification: false,
+      },
+      "organize-phases",
+    );
+    expect(phase[field as keyof typeof phase]).toBe(after);
+    expect(policy.permissions.update).toContain(`phase.${field}`);
+    expect(() => {
+      validateTransformedProject(original, candidate, { policy });
+    }).not.toThrow();
+    expect(before).not.toBe(after);
+  });
+
+  it("rejects date changes under ORGANIZE_PHASES", () => {
+    const candidate = proposal();
+    const existingTask = candidate.tasks.find((item) => item.id === "task-1");
+    if (existingTask) {
+      existingTask.startDate = null;
+      existingTask.dueDate = null;
+    }
+    const phase = candidate.phases.find((item) => item.id === "phase-1");
+    if (!phase) throw new Error("Expected phase fixture");
+    phase.startDate = "2026-12-01";
+    const intent: TransformationIntent = {
+      operations: [
+        {
+          operation: "UPDATE_PHASE",
+          target: { entityType: "PHASE", ids: ["phase-1"] },
+          scope: "TARGET_ONLY",
+          requestedChanges: ["Organize phase"],
+          destructive: false,
+          explicitlyAuthorizedDeletions: [],
+        },
+        {
+          operation: "ADD_PHASE",
+          target: { entityType: "PHASE", ids: [] },
+          scope: "PROJECT_WIDE",
+          requestedChanges: ["Add a phase if needed"],
+          destructive: false,
+          explicitlyAuthorizedDeletions: [],
+        },
+        {
+          operation: "ADD_TASK",
+          target: { entityType: "TASK", ids: [] },
+          scope: "PROJECT_WIDE",
+          requestedChanges: ["Add task if needed"],
+          destructive: false,
+          explicitlyAuthorizedDeletions: [],
+        },
+      ],
+      requiresClarification: false,
+    };
+    const policy = resolveOperationPolicy(original, candidate, intent, "organize-phases");
+    expect(() => {
+      validateTransformedProject(original, candidate, { policy });
+    }).toThrow("changed protected field startDate");
+  });
+
+  it("rejects dueDate changes under ORGANIZE_PHASES", () => {
+    const candidate = existingOnlyProposal();
+    const phase = candidate.phases.find((item) => item.id === "phase-1");
+    if (!phase) throw new Error("Expected phase fixture");
+    phase.dueDate = "2026-12-20";
+    const policy = resolveOperationPolicy(
+      original,
+      candidate,
+      {
+        operations: [
+          {
+            operation: "UPDATE_PHASE",
+            target: { entityType: "PHASE", ids: ["phase-1"] },
+            scope: "TARGET_ONLY",
+            requestedChanges: ["Organize phase and update due date"],
+            destructive: false,
+            explicitlyAuthorizedDeletions: [],
+          },
+        ],
+        requiresClarification: false,
+      },
+      "organize-phases",
+    );
+    expect(policy.permissions.update).not.toContain("phase.dueDate");
+    expect(() => {
+      validateTransformedProject(original, candidate, { policy });
+    }).toThrow("changed protected field dueDate");
+  });
+
+  it("rejects isOnHold changes under ORGANIZE_PHASES", () => {
+    const candidate = existingOnlyProposal();
+    const phase = candidate.phases.find((item) => item.id === "phase-1");
+    if (!phase) throw new Error("Expected phase fixture");
+    phase.isOnHold = true;
+    const policy = resolveOperationPolicy(
+      original,
+      candidate,
+      {
+        operations: [
+          {
+            operation: "UPDATE_PHASE",
+            target: { entityType: "PHASE", ids: ["phase-1"] },
+            scope: "TARGET_ONLY",
+            requestedChanges: ["Update phase organization"],
+            destructive: false,
+            explicitlyAuthorizedDeletions: [],
+          },
+        ],
+        requiresClarification: false,
+      },
+      "organize-phases",
+    );
+    expect(() => {
+      validateTransformedProject(original, candidate, { policy });
+    }).toThrow("changed protected field isOnHold");
+  });
+
+  it("restores protected phase scheduling fields before validating an organize proposal", () => {
+    const candidate = existingOnlyProposal();
+    const phase = candidate.phases.find((item) => item.id === "phase-1");
+    if (!phase) throw new Error("Expected phase fixture");
+    phase.startDate = "2026-12-01";
+    phase.dueDate = "2026-12-20";
+    phase.isOnHold = true;
+
+    const prepared = prepareProposal({
+      original,
+      providerResult: candidate,
+      instruction:
+        "Split this project into reasonable phases and place tasks in the best fitting phase.",
+      recommendedPromptId: "organize-phases",
+      aiIntent: {
+        operations: [
+          {
+            operation: "UPDATE_PHASE",
+            target: { entityType: "PHASE", ids: ["phase-1"] },
+            scope: "PROJECT_WIDE",
+            requestedChanges: ["Organize phase structure"],
+            destructive: false,
+            explicitlyAuthorizedDeletions: [],
+          },
+        ],
+        requiresClarification: false,
+      },
+    });
+
+    expect(prepared.result.phases.find((item) => item.id === "phase-1")).toMatchObject({
+      startDate: null,
+      dueDate: null,
+      isOnHold: undefined,
+    });
+  });
+
+  it("rejects UPDATE_PHASE under fill-gaps and break-down-tasks policies", () => {
+    const updateIntent: TransformationIntent = {
+      operations: [
+        {
+          operation: "UPDATE_PHASE",
+          target: { entityType: "PHASE", ids: ["phase-1"] },
+          scope: "TARGET_ONLY",
+          requestedChanges: ["Rename phase"],
+          destructive: false,
+          explicitlyAuthorizedDeletions: [],
+        },
+      ],
+      requiresClarification: false,
+    };
+    expect(() => {
+      validateRecommendedPromptOperations("fill-gaps", updateIntent);
+    }).toThrow("not allowed");
+    expect(() => {
+      validateRecommendedPromptOperations("break-down-tasks", updateIntent);
+    }).toThrow("not allowed");
+    expect(() => resolveOperationPolicy(original, proposal(), updateIntent, "fill-gaps")).toThrow(
+      "not allowed for fill-gaps",
+    );
+  });
+
+  it("accepts prompt-authorized UPDATE_PHASE even when the user text omits update verbs", () => {
+    const intent: TransformationIntent = {
+      operations: [
+        {
+          operation: "UPDATE_PHASE",
+          target: { entityType: "PHASE", ids: ["phase-1"] },
+          scope: "PROJECT_WIDE",
+          requestedChanges: ["Improve phase organization"],
+          destructive: false,
+          explicitlyAuthorizedDeletions: [],
+        },
+      ],
+      requiresClarification: false,
+    };
+    expect(() => {
+      validateOperationPlanMatchesInstruction(
+        intent,
+        "Arrange work into a clearer project flow",
+        "organize-phases",
+      );
+    }).not.toThrow();
+    expect(() => {
+      validateOperationPlanMatchesInstruction(intent, "Arrange work into a clearer project flow");
+    }).toThrow("not supported by the user's instruction");
+  });
+
+  it("runs ORGANIZE_PHASES UPDATE_PHASE through policy generation and proposal validation", () => {
+    const candidate = existingOnlyProposal();
+    const phase = candidate.phases.find((item) => item.id === "phase-1");
+    if (!phase) throw new Error("Expected phase fixture");
+    phase.name = "Implementation";
+    const prepared = prepareProposal({
+      original,
+      providerResult: candidate,
+      instruction: "Arrange the phases into a clearer delivery structure",
+      recommendedPromptId: "organize-phases",
+      aiIntent: {
+        operations: [
+          {
+            operation: "UPDATE_PHASE",
+            target: { entityType: "PHASE", ids: ["phase-1"] },
+            scope: "TARGET_ONLY",
+            requestedChanges: ["Rename the phase to Implementation"],
+            destructive: false,
+            explicitlyAuthorizedDeletions: [],
+          },
+        ],
+        requiresClarification: false,
+      },
+    });
+    expect(prepared.result.phases.find((item) => item.id === "phase-1")?.name).toBe(
+      "Implementation",
+    );
+    expect(prepared.policy.operationPlan[0]?.operation).toBe("UPDATE_PHASE");
+    expect(prepared.policy.permissions.update).toContain("phase.name");
+  });
+
+  it.each(["omitted", "null-id", "temporary-ref", "duplicate-id", "unknown-id"] as const)(
+    "rejects an ORGANIZE_PHASES proposal with an %s phase identity",
+    (identityCase) => {
+      const candidate = proposal();
+      const policy = resolveOperationPolicy(
+        original,
+        candidate,
+        {
+          operations: [
+            {
+              operation: "ADD_PHASE",
+              target: { entityType: "PHASE", ids: [] },
+              scope: "PROJECT_WIDE",
+              requestedChanges: ["Organize phases"],
+              destructive: false,
+              explicitlyAuthorizedDeletions: [],
+            },
+          ],
+          requiresClarification: false,
+        },
+        "organize-phases",
+      );
+      const existing = candidate.phases.find((phase) => phase.id === "phase-1");
+      if (!existing) throw new Error("Expected phase fixture");
+      if (identityCase === "omitted")
+        candidate.phases = candidate.phases.filter((phase) => phase.id !== "phase-1");
+      if (identityCase === "null-id") Object.assign(existing, { id: null, ref: "phase-existing" });
+      if (identityCase === "temporary-ref") existing.ref = "phase-existing";
+      if (identityCase === "duplicate-id") candidate.phases.push({ ...existing });
+      if (identityCase === "unknown-id")
+        candidate.phases.push({ ...existing, id: "phase-unknown", ref: null });
+      expect(() => {
+        validateTransformedProject(original, candidate, { allowDeletions: true, policy });
+      }).toThrow();
+    },
+  );
+
+  it("does not treat proposal array order as phase identity", () => {
+    const candidate = proposal();
+    const existingTask = candidate.tasks.find((item) => item.id === "task-1");
+    if (existingTask) {
+      existingTask.startDate = null;
+      existingTask.dueDate = null;
+    }
+    candidate.phases = [...candidate.phases].reverse();
+    const policy = resolveOperationPolicy(
+      original,
+      candidate,
+      {
+        operations: [
+          {
+            operation: "ADD_PHASE",
+            target: { entityType: "PHASE", ids: [] },
+            scope: "PROJECT_WIDE",
+            requestedChanges: ["Organize phases"],
+            destructive: false,
+            explicitlyAuthorizedDeletions: [],
+          },
+          {
+            operation: "REORDER_PHASE",
+            target: { entityType: "PHASE", ids: ["phase-1"] },
+            scope: "PROJECT_WIDE",
+            requestedChanges: ["Reorder phases"],
+            destructive: false,
+            explicitlyAuthorizedDeletions: [],
+          },
+          {
+            operation: "ADD_TASK",
+            target: { entityType: "TASK", ids: [] },
+            scope: "PROJECT_WIDE",
+            requestedChanges: ["Add task if needed"],
+            destructive: false,
+            explicitlyAuthorizedDeletions: [],
+          },
+        ],
+        requiresClarification: false,
+      },
+      "organize-phases",
+    );
+    expect(() => {
+      validateTransformedProject(original, candidate, { policy });
+    }).not.toThrow();
+  });
+
   it("does not permit phase deletion or replacement for organize-phases", () => {
     const candidate = proposal();
     candidate.phases = candidate.phases.filter((phase) => phase.id !== "phase-1");
@@ -414,9 +870,9 @@ describe("operation policy preservation", () => {
     const policy = resolveOperationPolicy(original, candidate, intent, "organize-phases");
 
     expect(policy.permissions.delete).toEqual([]);
-    expect(() => validateTransformedProject(original, candidate, { policy })).toThrow(
-      "Existing Phase phase-1 was removed without authorization",
-    );
+    expect(() => {
+      validateTransformedProject(original, candidate, { policy });
+    }).toThrow("ORGANIZE_PHASES proposal must preserve existing Phase phase-1");
   });
 
   it("rejects SPLIT_PHASE for the non-destructive organize-phases prompt", () => {
@@ -434,9 +890,9 @@ describe("operation policy preservation", () => {
       requiresClarification: false,
     };
 
-    expect(() => validateRecommendedPromptOperations("organize-phases", intent)).toThrow(
-      "not allowed for the organize-phases prompt",
-    );
+    expect(() => {
+      validateRecommendedPromptOperations("organize-phases", intent);
+    }).toThrow("not allowed for the organize-phases prompt");
   });
 
   it("rejects task title changes during a MOVE operation", () => {

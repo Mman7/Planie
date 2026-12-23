@@ -5,7 +5,10 @@ import type {
   TransformationIntent,
 } from "../schemas/project-ai.schema";
 import { buildProjectTransformationPrompt } from "../prompts/project-transformation.prompt";
-import { validateRecommendedPromptOperations } from "../services/project-ai.service";
+import {
+  inferSemanticRecommendedPrompt,
+  validateRecommendedPromptOperations,
+} from "../services/project-ai.service";
 
 function operation(operationType: OperationType): OperationIntent {
   return {
@@ -26,11 +29,16 @@ function intent(...operations: OperationType[]): TransformationIntent {
 }
 
 describe("recommended prompt operation boundaries", () => {
-  it.each([
-    [
+  it("classifies manually typed phase organization semantically", () => {
+    expect(inferSemanticRecommendedPrompt("Please organize the project phases")).toBe(
       "organize-phases",
-      ["ADD_PHASE", "UPDATE_PHASE", "MOVE_TASK", "REORDER_PHASE", "ADD_TASK", "SPLIT_PHASE"],
-    ],
+    );
+    expect(inferSemanticRecommendedPrompt("Organize the phases into a clearer structure")).toBe(
+      "organize-phases",
+    );
+  });
+  it.each([
+    ["organize-phases", ["ADD_PHASE", "UPDATE_PHASE", "MOVE_TASK", "REORDER_PHASE", "ADD_TASK"]],
     ["fill-gaps", ["ADD_TASK", "ADD_PHASE"]],
     ["break-down-tasks", ["SPLIT_REPLACE"]],
     ["improve-sequence", ["REORDER_TASK", "REORDER_PHASE", "UPDATE_DEPENDENCY"]],

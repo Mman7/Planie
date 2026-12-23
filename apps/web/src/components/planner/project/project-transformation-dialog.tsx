@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ChevronDown, LoaderCircle } from "lucide-react";
+import { ArrowDown, ArrowRight, ChevronDown, LoaderCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -43,7 +43,6 @@ export function ProjectTransformationDialog({
   const [proposal, setProposal] = useState<ProjectTransformationResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  const [rawResponseOpen, setRawResponseOpen] = useState(false);
   const [destructiveAcknowledged, setDestructiveAcknowledged] = useState(false);
 
   const generate = async () => {
@@ -162,18 +161,8 @@ export function ProjectTransformationDialog({
           onConfirm={confirm}
           destructive={Boolean(proposal?.changes.removed.length)}
           destructiveAcknowledged={destructiveAcknowledged}
-          onViewRawResponse={() => {
-            setRawResponseOpen(true);
-          }}
         />
       </DialogContent>
-      {proposal && (
-        <RawResponseDialog
-          proposal={proposal}
-          open={rawResponseOpen}
-          onOpenChange={setRawResponseOpen}
-        />
-      )}
     </Dialog>
   );
 }
@@ -212,7 +201,6 @@ function TransformationActions({
   onGenerate,
   onReject,
   onConfirm,
-  onViewRawResponse,
   destructive,
   destructiveAcknowledged,
 }: {
@@ -222,14 +210,13 @@ function TransformationActions({
   onGenerate: () => Promise<void>;
   onReject: () => Promise<void>;
   onConfirm: () => Promise<void>;
-  onViewRawResponse: () => void;
   destructive: boolean;
   destructiveAcknowledged: boolean;
 }) {
   return (
     <DialogFooter>
       {hasProposal ? (
-        <div className="grid w-full grid-cols-3 gap-2">
+        <div className="grid w-full grid-cols-2 gap-2">
           <Button
             className="w-full"
             variant="outline"
@@ -239,14 +226,6 @@ function TransformationActions({
             }}
           >
             Discard
-          </Button>
-          <Button
-            className="w-full"
-            variant="outline"
-            disabled={loading}
-            onClick={onViewRawResponse}
-          >
-            AI details
           </Button>
           <Button
             className="w-full"
@@ -273,30 +252,6 @@ function TransformationActions({
   );
 }
 
-function RawResponseDialog({
-  proposal,
-  open,
-  onOpenChange,
-}: {
-  proposal: ProjectTransformationResponse;
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-}) {
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[calc(100dvh-1rem)] grid-rows-[auto_minmax(0,1fr)] overflow-hidden sm:max-w-3xl">
-        <DialogHeader>
-          <DialogTitle>Raw response data</DialogTitle>
-          <DialogDescription>The complete response returned for this proposal.</DialogDescription>
-        </DialogHeader>
-        <pre className="min-h-0 max-h-[calc(100dvh-8rem)] overflow-auto rounded-md bg-muted/50 p-4 text-xs whitespace-pre-wrap">
-          {JSON.stringify(proposal, null, 2)}
-        </pre>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
 export function ProposalPreview({
   proposal,
   destructiveAcknowledged = false,
@@ -314,62 +269,127 @@ export function ProposalPreview({
   const addedCount = proposal.changes.added.length;
   const updatedCount = proposal.changes.updated.length;
   const removedCount = proposal.changes.removed.length;
+  const replacementCount = proposal.taskReplacements.reduce(
+    (count, replacement) => count + replacement.replacementTasks.length,
+    0,
+  );
 
   return (
     <div className="min-h-0 space-y-3 overflow-y-auto px-1 py-1 text-sm">
-      <section className="rounded-lg border border-[#dfe2eb] bg-[#f7f8fb] p-3">
-        <p className="text-[11px] font-bold uppercase text-[#6867d8]">What changed</p>
-        <p className="mt-1 leading-5 text-foreground">
-          {proposal.summary || "Review the proposed project changes before applying them."}
-        </p>
+      <section className="flex items-center justify-between gap-3 rounded-lg border border-[#dfe2eb] bg-[#f7f8fb] p-3">
+        <div>
+          <p className="text-lg font-bold text-foreground">
+            {proposal.taskReplacements.length > 0
+              ? `${String(proposal.taskReplacements.length)} ${proposal.taskReplacements.length === 1 ? "task" : "tasks"} split into ${String(replacementCount)}`
+              : `${String(addedCount + updatedCount + removedCount)} proposed changes`}
+          </p>
+          <p className="text-xs text-muted-foreground">Before → after</p>
+        </div>
+        <div className="flex shrink-0 gap-1.5 text-xs font-bold">
+          {addedCount > 0 && (
+            <span className="rounded-full bg-emerald-100 px-2 py-1 text-emerald-800">+{addedCount}</span>
+          )}
+          {updatedCount > 0 && (
+            <span className="rounded-full bg-violet-100 px-2 py-1 text-violet-800">~{updatedCount}</span>
+          )}
+          {removedCount > 0 && (
+            <span className="rounded-full bg-rose-100 px-2 py-1 text-rose-800">−{removedCount}</span>
+          )}
+        </div>
       </section>
+
+      {removedCount > 0 && (
+        <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-rose-300 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-900">
+          <input
+            type="checkbox"
+            checked={destructiveAcknowledged}
+            onChange={(event) => onDestructiveAcknowledgedChange?.(event.target.checked)}
+          />
+          {proposal.taskReplacements.length > 0
+            ? "Remove the original task after creating replacements"
+            : "Confirm permanent removal of listed items"}
+        </label>
+      )}
 
       {proposal.taskReplacements.map((replacement) => {
         const taskTitle = (id: string) =>
-          proposal.originalProject.tasks.find((task) => task.id === id)?.title ?? id;
+          proposal.originalProject.tasks.find((task) => task.id === id)?.title ?? "Another task";
         return (
           <section
             key={`split-replace-${replacement.originalTaskId}`}
-            className="space-y-2 rounded-lg border border-amber-300 bg-amber-50/60 p-3"
+            className="space-y-2 rounded-lg border border-[#dfe2eb] bg-white p-3"
           >
-            <div className="flex items-center justify-between gap-2">
-              <p className="text-[11px] font-bold uppercase text-amber-800">SPLIT_REPLACE</p>
-              <span className="rounded bg-destructive/10 px-2 py-0.5 text-xs font-semibold text-destructive">
-                Original removed on confirmation
-              </span>
-            </div>
-            <p className="font-semibold text-foreground">
-              {replacement.originalTaskTitle}
-              <span className="ml-1 font-normal text-muted-foreground">
-                ({replacement.originalTaskId})
-              </span>
+            <p className="w-fit rounded bg-muted px-2 py-0.5 text-[10px] font-bold text-muted-foreground">
+              split replace
             </p>
-            <p className="text-xs font-medium text-muted-foreground">Replaced by</p>
-            <ol className="list-inside list-decimal space-y-1 text-sm">
-              {replacement.replacementTasks.map((task) => (
-                <li key={task.ref}>
-                  {task.title} <span className="text-xs text-muted-foreground">[{task.ref}]</span>
-                </li>
+            <div className="rounded-md border border-rose-200 bg-rose-50 px-3 py-2">
+              <p className="text-[10px] font-bold uppercase tracking-wide text-rose-700">Before · removed</p>
+              <p className="mt-0.5 font-semibold text-foreground">{replacement.originalTaskTitle}</p>
+            </div>
+            <div className="flex justify-center text-muted-foreground">
+              <ArrowDown className="size-4" aria-hidden="true" />
+            </div>
+            <div className="space-y-1.5">
+              {replacement.replacementTasks.map((task, index) => (
+                <div key={task.ref} className="flex items-center gap-2 rounded-md border border-emerald-200 px-3 py-2">
+                  <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-[10px] font-bold text-emerald-800">
+                    {index + 1}
+                  </span>
+                  <span className="min-w-0 flex-1 font-medium text-foreground">{task.title}</span>
+                  {index < replacement.replacementTasks.length - 1 && (
+                    <ArrowDown className="size-3 shrink-0 text-muted-foreground" aria-hidden="true" />
+                  )}
+                </div>
               ))}
-            </ol>
-            <div className="space-y-1 border-t border-amber-200 pt-2 text-xs text-muted-foreground">
-              <p>
-                Incoming dependencies go to the first replacement:{" "}
+            </div>
+            {(replacement.dependencyMapping.incoming.length > 0 ||
+              replacement.dependencyMapping.outgoing.length > 0) && (
+              <div className="space-y-1 border-t border-[#e6e8ef] pt-2 text-xs text-muted-foreground">
+                {replacement.dependencyMapping.incoming.length > 0 && (
+                  <p className="flex flex-wrap items-center gap-1">
+                    <span className="font-semibold text-foreground">Starts after</span>
                 {replacement.dependencyMapping.incoming.length
                   ? replacement.dependencyMapping.incoming.map(taskTitle).join(", ")
                   : "none"}
-              </p>
-              <p>
-                Existing tasks that depended on the original now depend on the final replacement:{" "}
-                {replacement.dependencyMapping.outgoing.length
-                  ? replacement.dependencyMapping.outgoing.map(taskTitle).join(", ")
-                  : "none"}
-              </p>
-            </div>
+                    <ArrowRight className="size-3" aria-hidden="true" />
+                    {replacement.replacementTasks[0]?.title}
+                  </p>
+                )}
+                {replacement.dependencyMapping.outgoing.length > 0 && (
+                  <p className="flex flex-wrap items-center gap-1">
+                    {replacement.replacementTasks.at(-1)?.title}
+                    <ArrowRight className="size-3" aria-hidden="true" />
+                    <span className="font-semibold text-foreground">Unblocks</span>
+                    {replacement.dependencyMapping.outgoing.map(taskTitle).join(", ")}
+                  </p>
+                )}
+              </div>
+            )}
           </section>
         );
       })}
 
+      {proposal.taskReplacements.length > 0 && proposal.summary && (
+        <details className="rounded-lg border border-[#dfe2eb] bg-white px-3 py-2">
+          <summary className="cursor-pointer text-xs font-semibold text-muted-foreground">
+            Why split this task?
+          </summary>
+          <p className="pt-2 text-xs leading-5 text-muted-foreground">{proposal.summary}</p>
+        </details>
+      )}
+
+      {(proposal.orderingChanges.length > 0 ||
+        proposal.dependencyChanges.length > 0 ||
+        addedGroups.length > 0 ||
+        movedGroups.length > 0 ||
+        updatedItems.length > 0 ||
+        removedGroups.length > 0) && (
+        <details className="rounded-lg border border-[#dfe2eb] bg-white">
+          <summary className="flex cursor-pointer list-none items-center justify-between px-3 py-2 text-xs font-semibold text-muted-foreground [&::-webkit-details-marker]:hidden">
+            Other changes
+            <ChevronDown className="size-4" aria-hidden="true" />
+          </summary>
+          <div className="space-y-2 border-t border-[#e6e8ef] p-2">
       {proposal.orderingChanges.length > 0 && (
         <section className="space-y-1 rounded-lg border border-[#dfe2eb] bg-white p-3">
           <p className="text-[11px] font-bold uppercase text-[#6867d8]">Ordering changes</p>
@@ -454,19 +474,8 @@ export function ProposalPreview({
           tone="red"
         />
       ))}
-
-      {removedCount > 0 && (
-        <label className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm">
-          <input
-            type="checkbox"
-            className="mt-0.5"
-            checked={destructiveAcknowledged}
-            onChange={(event) => onDestructiveAcknowledgedChange?.(event.target.checked)}
-          />
-          {proposal.taskReplacements.length > 0
-            ? "I understand each original task listed above will be removed after its replacements are created."
-            : "I understand these removed phases or tasks will be permanently deleted."}
-        </label>
+          </div>
+        </details>
       )}
 
       <p className="pb-1 text-xs text-muted-foreground">
@@ -522,7 +531,7 @@ function PreviewGroup({
     red: "bg-destructive",
   };
   return (
-    <details open className="overflow-hidden rounded-lg border border-[#dfe2eb] bg-white">
+    <details className="overflow-hidden rounded-lg border border-[#dfe2eb] bg-white">
       <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 [&::-webkit-details-marker]:hidden">
         <div className="min-w-0">
           <p className={`text-[11px] font-bold uppercase ${toneClasses[tone]}`}>{heading}</p>

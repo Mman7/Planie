@@ -2,6 +2,16 @@ import { z } from "zod";
 import { getApiOrigin } from "./config";
 
 type ErrorKind = "configuration" | "timeout" | "cancelled" | "network" | "http" | "response";
+type TransformationFailureCategory =
+  | "REQUEST_INVALID"
+  | "CONTEXT_INCOMPLETE"
+  | "UNSUPPORTED_OPERATION"
+  | "POLICY_VIOLATION"
+  | "PROPOSAL_SCHEMA_INVALID"
+  | "INTENT_COMPLIANCE_FAILED"
+  | "DOMAIN_INVARIANT_FAILED"
+  | "CONCURRENCY_CONFLICT"
+  | "BACKEND_INTERNAL_ERROR";
 
 export class ApiError extends Error {
   constructor(
@@ -9,6 +19,12 @@ export class ApiError extends Error {
     message: string,
     readonly status?: number,
     readonly code?: string,
+    readonly category?: TransformationFailureCategory,
+    readonly operation?: string,
+    readonly targetId?: string,
+    readonly recoverable?: boolean,
+    readonly retryAttempted?: boolean,
+    readonly suggestedAction?: string,
   ) {
     super(message);
     this.name = "ApiError";
@@ -24,7 +40,16 @@ type RequestOptions = {
 };
 
 const errorEnvelope = z.object({
-  error: z.object({ code: z.string(), message: z.string() }),
+  error: z.object({
+    code: z.string(),
+    message: z.string(),
+    category: z.string().optional(),
+    operation: z.string().optional(),
+    targetId: z.string().optional(),
+    recoverable: z.boolean().optional(),
+    retryAttempted: z.boolean().optional(),
+    suggestedAction: z.string().optional(),
+  }),
 });
 const successEnvelope = z.object({ success: z.literal(true), data: z.unknown() });
 
@@ -58,9 +83,17 @@ function decodeResponse<T>(response: Response, payload: unknown, schema: z.ZodTy
     const failure = errorEnvelope.safeParse(payload);
     throw new ApiError(
       "http",
-      failure.data?.error.message ?? `Request failed (HTTP ${String(response.status)}).`,
+      [failure.data?.error.message, failure.data?.error.suggestedAction]
+        .filter(Boolean)
+        .join(" ") || `Request failed (HTTP ${String(response.status)}).`,
       response.status,
       failure.data?.error.code,
+      failure.data?.error.category as TransformationFailureCategory | undefined,
+      failure.data?.error.operation,
+      failure.data?.error.targetId,
+      failure.data?.error.recoverable,
+      failure.data?.error.retryAttempted,
+      failure.data?.error.suggestedAction,
     );
   }
   const envelope = successEnvelope.safeParse(payload);

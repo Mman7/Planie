@@ -47,6 +47,33 @@ it("preserves the backend error code and HTTP status", async () => {
   });
 });
 
+it("preserves structured transformation failure details", async () => {
+  jest.spyOn(globalThis, "fetch").mockResolvedValue(
+    new Response(
+      JSON.stringify({
+        success: false,
+        error: {
+          code: "STALE_PROPOSAL",
+          category: "CONCURRENCY_CONFLICT",
+          message: "Project changed.",
+          recoverable: false,
+          retryAttempted: false,
+          suggestedAction: "Generate a new proposal.",
+        },
+      }),
+      { status: 409 },
+    ),
+  );
+  await expect(apiRequest("/api/health", z.unknown())).rejects.toMatchObject({
+    code: "STALE_PROPOSAL",
+    category: "CONCURRENCY_CONFLICT",
+    recoverable: false,
+    retryAttempted: false,
+    suggestedAction: "Generate a new proposal.",
+    message: "Project changed. Generate a new proposal.",
+  });
+});
+
 it("rejects malformed success responses and classifies connection errors", async () => {
   const mock = jest.spyOn(globalThis, "fetch");
   mock.mockResolvedValueOnce(new Response("not JSON"));

@@ -65,7 +65,7 @@ function changeSummary(original: AIProjectContext, proposal: TransformedProject)
   return { added, updated, removed: [...oldIds].filter((id) => !nextIds.has(id)) };
 }
 
-function buildOrderingChanges(original: AIProjectContext, proposal: TransformedProject) {
+export function buildOrderingChanges(original: AIProjectContext, proposal: TransformedProject) {
   const changes: {
     entityType: "phase" | "task";
     entityId: string;
@@ -74,39 +74,48 @@ function buildOrderingChanges(original: AIProjectContext, proposal: TransformedP
     toPosition: number;
     phaseName?: string;
   }[] = [];
-  const nextPhasePositions = new Map(
-    proposal.phases.flatMap((phase, index) => (phase.id ? [[phase.id, index + 1] as const] : [])),
+  const nextPhaseOrder = proposal.phases
+    .flatMap((phase) => (phase.id ? [phase.id] : []))
+    .filter((id) => original.phases.some((phase) => phase.id === id));
+  const retainedPhaseOrder = original.phases
+    .map((phase) => phase.id)
+    .filter((id) => nextPhaseOrder.includes(id));
+  const nextPhasePositions = new Map(nextPhaseOrder.map((id, index) => [id, index + 1] as const));
+  const retainedPhasePositions = new Map(
+    retainedPhaseOrder.map((id, index) => [id, index + 1] as const),
   );
-  original.phases.forEach((phase, index) => {
+  original.phases.forEach((phase) => {
     const toPosition = nextPhasePositions.get(phase.id);
-    if (toPosition !== undefined && toPosition !== index + 1) {
+    const fromPosition = retainedPhasePositions.get(phase.id);
+    if (toPosition !== undefined && fromPosition !== undefined && toPosition !== fromPosition) {
       changes.push({
         entityType: "phase",
         entityId: phase.id,
         entityTitle: phase.name,
-        fromPosition: index + 1,
+        fromPosition,
         toPosition,
       });
     }
   });
   for (const phase of original.phases) {
     const before = original.tasks.filter((task) => task.phaseId === phase.id);
-    const after = proposal.tasks.filter(
+    const afterIds = proposal.tasks.filter(
       (task) =>
         task.id !== null && task.phaseId === phase.id && before.some((old) => old.id === task.id),
-    );
-    const afterPositions = new Map(
-      after.flatMap((task, index) => (task.id ? [[task.id, index + 1] as const] : [])),
-    );
-    before.forEach((task, index) => {
+    ).flatMap((task) => (task.id ? [task.id] : []));
+    const retainedIds = before.map((task) => task.id).filter((id) => afterIds.includes(id));
+    const afterPositions = new Map(afterIds.map((id, index) => [id, index + 1] as const));
+    const retainedPositions = new Map(retainedIds.map((id, index) => [id, index + 1] as const));
+    before.forEach((task) => {
       const toPosition = afterPositions.get(task.id);
-      if (toPosition !== undefined && toPosition !== index + 1) {
+      const fromPosition = retainedPositions.get(task.id);
+      if (toPosition !== undefined && fromPosition !== undefined && toPosition !== fromPosition) {
         changes.push({
           entityType: "task",
           entityId: task.id,
           entityTitle: task.title,
           phaseName: phase.name,
-          fromPosition: index + 1,
+          fromPosition,
           toPosition,
         });
       }

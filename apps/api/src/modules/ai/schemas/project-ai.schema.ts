@@ -5,11 +5,12 @@ const dateSchema = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/)
   .nullable();
+const entityIdSchema = z.uuid().nullable();
 const taskDateSchema = dateSchema;
 const taskSchema = z.object({
-  id: z.string().min(1).nullable(),
+  id: entityIdSchema,
   ref: z.string().min(1).nullable(),
-  phaseId: z.string().min(1).nullable(),
+  phaseId: entityIdSchema,
   phaseRef: z.string().min(1).nullable(),
   title: z.string().trim().min(1).max(300),
   description: z.string().max(10000).nullable(),
@@ -21,7 +22,7 @@ const taskSchema = z.object({
   dependencies: z.array(z.string().min(1)),
 });
 const phaseSchema = z.object({
-  id: z.string().min(1).nullable(),
+  id: entityIdSchema,
   ref: z.string().min(1).nullable(),
   name: z.string().trim().min(1).max(200),
   description: z.string().max(5000).nullable(),

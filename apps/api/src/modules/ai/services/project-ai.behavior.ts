@@ -17,6 +17,8 @@ const TASK_PHASE_ID = "task.phaseId";
 const TASK_START_DATE = "task.startDate";
 const TASK_DUE_DATE = "task.dueDate";
 const PHASE_POSITION = "phase.position";
+const PHASE_NAME = "phase.name";
+const PHASE_DESCRIPTION = "phase.description";
 const ENTITY_TASK = "task";
 const ENTITY_PHASE = "phase";
 const ENTITY_PROJECT = "project";
@@ -43,6 +45,21 @@ export interface OperationPolicy {
   policyVersion: string;
   promptVersion: string;
   recommendedPromptId: RecommendedPromptId | null;
+}
+
+export const RECOMMENDED_PROMPT_OPERATIONS: Record<RecommendedPromptId, readonly OperationType[]> =
+  {
+    "organize-phases": ["ADD_PHASE", "UPDATE_PHASE", "MOVE_TASK", "REORDER_PHASE", "ADD_TASK"],
+    "fill-gaps": ["ADD_TASK", "ADD_PHASE"],
+    "break-down-tasks": ["SPLIT_REPLACE"],
+    "improve-sequence": ["REORDER_TASK", "REORDER_PHASE", "UPDATE_DEPENDENCY"],
+  };
+
+export function isOperationAllowedByRecommendedPrompt(
+  recommendedPromptId: RecommendedPromptId,
+  operation: OperationType,
+): boolean {
+  return RECOMMENDED_PROMPT_OPERATIONS[recommendedPromptId].includes(operation);
 }
 
 const OPERATION_PATTERNS: { operation: OperationType; pattern: RegExp }[] = [
@@ -377,8 +394,8 @@ function addTaskUpdateFields(text: string, update: string[]): void {
 }
 
 function addPhaseUpdateFields(text: string, update: string[]): void {
-  if (/\b(name|title|rename)\b/i.test(text)) update.push(`${ENTITY_PHASE}.${FIELD_NAME}`);
-  if (/\b(description|details)\b/i.test(text)) update.push(`${ENTITY_PHASE}.${FIELD_DESCRIPTION}`);
+  if (/\b(name|title|rename)\b/i.test(text)) update.push(PHASE_NAME);
+  if (/\b(description|details)\b/i.test(text)) update.push(PHASE_DESCRIPTION);
   if (/\b(date|due|deadline|start)\b/i.test(text))
     update.push(`${ENTITY_PHASE}.startDate`, `${ENTITY_PHASE}.dueDate`);
 }
@@ -455,7 +472,7 @@ function addUpdatePermissions(operation: OperationIntent, permissions: MutablePe
     permissions.update.push(TASK_PHASE_ID);
   }
   if (["SPLIT", "SPLIT_PHASE", "SPLIT_TASK", "SPLIT_REPLACE"].includes(operation.operation)) {
-    permissions.update.push("phase.name", "phase.description", PHASE_POSITION);
+    permissions.update.push(PHASE_NAME, PHASE_DESCRIPTION, PHASE_POSITION);
   }
   if (["REORDER", "REORDER_TASK", "REORDER_PHASE"].includes(operation.operation)) {
     permissions.update.push(PHASE_POSITION, "task.position");
@@ -486,6 +503,18 @@ export function resolveOperationPolicy(
   intent: TransformationIntent,
   recommendedPromptId?: RecommendedPromptId,
 ): OperationPolicy {
+  if (
+    recommendedPromptId &&
+    intent.operations.some(
+      (operation) =>
+        !isOperationAllowedByRecommendedPrompt(recommendedPromptId, operation.operation),
+    )
+  ) {
+    throw new ConflictError(
+      "RECOMMENDED_PROMPT_OPERATION_MISMATCH",
+      `The operation plan contains an operation that is not allowed for ${recommendedPromptId}.`,
+    );
+  }
   const permissions: MutablePermissions = {
     create: [],
     update: [],
@@ -494,6 +523,16 @@ export function resolveOperationPolicy(
   };
   for (const operation of intent.operations) {
     addOperationPermissions(operation, permissions);
+  }
+  // ORGANIZE_PHASES has a semantic field boundary independent of the model's
+  // wording: phase details may be improved, while dates and hold state stay protected.
+  if (recommendedPromptId === "organize-phases") {
+    permissions.update = permissions.update.filter(
+      (field) =>
+        !field.startsWith("phase.") ||
+        [PHASE_NAME, PHASE_DESCRIPTION, PHASE_POSITION].includes(field),
+    );
+    permissions.update.push(PHASE_NAME, PHASE_DESCRIPTION, PHASE_POSITION);
   }
 
   const existingEntityIds = [

@@ -44,6 +44,33 @@ enum PhaseTone {
 
 type ApiResponse<T> = { success: true; data: T; message?: string };
 
+export type TransformationFailureCategory =
+  | "REQUEST_INVALID"
+  | "CONTEXT_INCOMPLETE"
+  | "UNSUPPORTED_OPERATION"
+  | "POLICY_VIOLATION"
+  | "PROPOSAL_SCHEMA_INVALID"
+  | "INTENT_COMPLIANCE_FAILED"
+  | "DOMAIN_INVARIANT_FAILED"
+  | "CONCURRENCY_CONFLICT"
+  | "BACKEND_INTERNAL_ERROR";
+
+export class ApiResponseError extends Error {
+  public constructor(
+    message: string,
+    readonly code?: string,
+    readonly category?: TransformationFailureCategory,
+    readonly operation?: string,
+    readonly targetId?: string,
+    readonly recoverable?: boolean,
+    readonly retryAttempted?: boolean,
+    readonly suggestedAction?: string,
+  ) {
+    super(message);
+    this.name = "ApiResponseError";
+  }
+}
+
 export type ApiProject = {
   id: string;
   name: string;
@@ -217,8 +244,19 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers);
   if (init?.body) headers.set("Content-Type", "application/json");
   const response = await fetchApi(path, init, headers);
-  const payload = (await response.json().catch(() => null)) as
-    ApiResponse<T> | { error?: { code?: string; message?: string }; message?: string } | null;
+  const payload = (await response.json().catch(() => null)) as ApiResponse<T> | {
+    error?: {
+      code?: string;
+      category?: TransformationFailureCategory;
+      message?: string;
+      operation?: string;
+      targetId?: string;
+      recoverable?: boolean;
+      retryAttempted?: boolean;
+      suggestedAction?: string;
+    };
+    message?: string;
+  } | null;
   if (!response.ok) throwApiResponseError(response, payload);
   if (response.status === 204) return undefined as T;
   return (payload as ApiResponse<T>).data;
@@ -242,11 +280,32 @@ async function fetchApi(
 
 function throwApiResponseError(
   response: Response,
-  payload:
-    ApiResponse<unknown> | { error?: { code?: string; message?: string }; message?: string } | null,
+  payload: ApiResponse<unknown> | {
+    error?: {
+      code?: string;
+      category?: TransformationFailureCategory;
+      message?: string;
+      operation?: string;
+      targetId?: string;
+      recoverable?: boolean;
+      retryAttempted?: boolean;
+      suggestedAction?: string;
+    };
+    message?: string;
+  } | null,
 ): never {
   reportSessionExpired(response);
-  throw new Error(payload && "error" in payload ? payload.error?.message : "Request failed");
+  const failure = payload && "error" in payload ? payload.error : undefined;
+  throw new ApiResponseError(
+    [failure?.message, failure?.suggestedAction].filter(Boolean).join(" ") || "Request failed",
+    failure?.code,
+    failure?.category,
+    failure?.operation,
+    failure?.targetId,
+    failure?.recoverable,
+    failure?.retryAttempted,
+    failure?.suggestedAction,
+  );
 }
 
 function getErrorMessage(error: unknown) {
