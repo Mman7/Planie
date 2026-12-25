@@ -55,6 +55,35 @@ ranges or dependency cycles return `409`. Browser mutations from other origins
 return `403` with `ORIGIN_NOT_ALLOWED`. Request bodies above 96 KiB return `413`
 with `REQUEST_TOO_LARGE`. The project transformation routes use smaller limits.
 
+Project transformation errors use the same envelope. The `error` object can
+also include these fields:
+
+- `category`: the kind of failure.
+- `recoverable`: whether the request may succeed after the issue is addressed.
+- `retryAttempted`: whether the server tried the request again.
+- `operation` and `targetId`: the operation and project item involved, when known.
+- `suggestedAction`: a next step, when one is available.
+
+For example, if someone changes the project while a proposal is waiting for
+confirmation, the API reports `STALE_PROPOSAL`. Its category is
+`CONCURRENCY_CONFLICT`, and its suggested action is to create a new proposal
+from the updated project.
+
+| Category | Meaning |
+| --- | --- |
+| `REQUEST_INVALID` | The request is missing or contains invalid data. |
+| `CONTEXT_INCOMPLETE` | A project or target item could not be found. |
+| `UNSUPPORTED_OPERATION` | The requested change is not supported. |
+| `POLICY_VIOLATION` | The proposed change breaks an operation rule. |
+| `PROPOSAL_SCHEMA_INVALID` | The generated proposal has an invalid shape. |
+| `INTENT_COMPLIANCE_FAILED` | The request or target needs clarification. |
+| `DOMAIN_INVARIANT_FAILED` | The proposal would violate a project rule. |
+| `CONCURRENCY_CONFLICT` | The project changed while the proposal was pending. |
+| `BACKEND_INTERNAL_ERROR` | The server could not complete the request. |
+
+Optional fields vary by error. Use `code` for specific error handling; the
+other fields provide context and guidance.
+
 Assistant turns, project transformation generation, and AI Playground share a
 per-account limit of 20 requests per UTC minute. Excess requests return `429`
 with `AI_REQUEST_LIMIT` and a `Retry-After` header in seconds.

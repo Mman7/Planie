@@ -181,7 +181,11 @@ Example response:
 
 Project transformation output is checked against a structured schema and project rules before it becomes a proposal. Task start and due dates are independently optional. Estimates by themselves leave tasks unscheduled. See the [shared inference limit](api-reference.md#response-format) for generation requests.
 
-The Gemini provider uses a bounded request timeout and retries eligible transient failures. The project transformation flow uses structured JSON output; the playground uses text generation. Provider configuration, authentication, rate-limit, timeout, and invalid-output errors are returned through the API error response.
+The Gemini provider has a request timeout and retries some temporary failures. Project transformation uses structured JSON; the playground generates text.
+
+Transformation errors include a category and may include a suggested next step. For example, if the project changes while a proposal is waiting for confirmation, the API returns `CONCURRENCY_CONFLICT` and suggests creating a new proposal. See the [API response format](api-reference.md#response-format) for the error fields and categories.
+
+Provider configuration, authentication, rate-limit, and timeout errors use the standard API error response.
 
 ## Development Checks
 
