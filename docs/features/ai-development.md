@@ -2,7 +2,7 @@
 
 This guide covers the AI features currently implemented in AI Project Planner, how to configure their Gemini provider, and how to call the API during development.
 
-Start with the [AI system overview](ai-system-overview.md) for the complete frontend-to-backend map. For shared data preparation, provider boundaries, and output validation, see the [AI data pipeline](ai-data-pipeline.md). For implementation architecture, see [AI Agent Data Flow](ai-agent-data-flow.md) and [AI Behavior and Prompt Architecture](ai-agent-behavior-and-prompts.md).
+Start with the [AI system overview](./ai-system-overview.md) for the complete frontend-to-backend map. For shared data preparation, provider boundaries, and output validation, see the [AI data pipeline](./ai-data-pipeline.md). For implementation architecture, see [AI Agent Data Flow](./ai-agent-data-flow.md) and [AI Behavior and Prompt Architecture](./ai-agent-behavior-and-prompts.md).
 
 ## Available Features
 
@@ -179,11 +179,11 @@ Example response:
 
 ## Validation and Provider Behavior
 
-Project transformation output is checked against a structured schema and project rules before it becomes a proposal. Task start and due dates are independently optional. Estimates by themselves leave tasks unscheduled. See the [shared inference limit](api-reference.md#response-format) for generation requests.
+Project transformation output is checked against a structured schema and project rules before it becomes a proposal. Task start and due dates are independently optional. Estimates by themselves leave tasks unscheduled. See the [shared inference limit](../api/api-reference.md#response-format) for generation requests.
 
 The Gemini provider has a request timeout and retries some temporary failures. Project transformation uses structured JSON; the playground generates text.
 
-Transformation errors include a category and may include a suggested next step. For example, if the project changes while a proposal is waiting for confirmation, the API returns `CONCURRENCY_CONFLICT` and suggests creating a new proposal. See the [API response format](api-reference.md#response-format) for the error fields and categories.
+Transformation errors include a category and may include a suggested next step. For example, if the project changes while a proposal is waiting for confirmation, the API returns `CONCURRENCY_CONFLICT` and suggests creating a new proposal. See the [API response format](../api/api-reference.md#response-format) for the error fields and categories.
 
 Provider configuration, authentication, rate-limit, and timeout errors use the standard API error response.
 
@@ -197,4 +197,4 @@ pnpm test:api
 
 Relevant implementation lives in `apps/api/src/modules/ai/` and the project UI is in `apps/web/src/components/planner/`. The project transformation routes are registered with the project routes; the playground route is `/api/ai/playground`.
 
-For architecture and behavior details, see [AI Agent Data Flow](ai-agent-data-flow.md), [AI Behavior and Prompt Architecture](ai-agent-behavior-and-prompts.md), and [AI Data Pipeline](ai-data-pipeline.md).
+For architecture and behavior details, see [AI Agent Data Flow](./ai-agent-data-flow.md), [AI Behavior and Prompt Architecture](./ai-agent-behavior-and-prompts.md), and [AI Data Pipeline](./ai-data-pipeline.md).

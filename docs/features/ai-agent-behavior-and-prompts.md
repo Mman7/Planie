@@ -332,7 +332,7 @@ Remaining work:
 
 ## Related documents
 
-- [Planie AI Agent Data Flow](ai-agent-data-flow.md)
-- [AI Data Pipeline](ai-data-pipeline.md)
-- [Planie Assistant](assistant.md)
-- [AI Features and Development Guide](ai-development.md)
+- [Planie AI Agent Data Flow](./ai-agent-data-flow.md)
+- [AI Data Pipeline](./ai-data-pipeline.md)
+- [Planie Assistant](./assistant.md)
+- [AI Features and Development Guide](./ai-development.md)

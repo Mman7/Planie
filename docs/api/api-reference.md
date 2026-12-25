@@ -18,7 +18,7 @@ your signed-in session cookie when calling them.
 | `GET`, `POST` | `/api/auth/*`  | Better Auth email/password and session endpoints         |
 
 The health endpoint does not require a session. AI routes and their request
-examples are documented in [AI Features and Development Guide](./ai-development.md).
+examples are documented in [AI Features and Development Guide](../features/ai-development.md).
 
 For browser access, set `CORS_ORIGIN` to the exact web app origin. Browser writes
 from that origin or the API's own origin are accepted. An authenticated API
@@ -99,7 +99,7 @@ The response data is `{ "status": "healthy", "database": "connected" }`.
 ## Projects
 
 Project reads are scoped to the signed-in owner or member. Project settings and
-destructive project actions require an owner. See [Project collaboration](project-collaboration.md).
+destructive project actions require an owner. See [Project collaboration](../features/project-collaboration.md).
 
 | Method   | Path                            | Purpose                                                     |
 | -------- | ------------------------------- | ----------------------------------------------------------- |
@@ -215,8 +215,8 @@ cycles are rejected with a conflict response.
 
 ## Examples and source of truth
 
-The [Assistant](assistant.md), [Inbox](inbox.md), [project collaboration](project-collaboration.md),
-[project templates](project-templates.md), and [Settings and account](settings-and-account.md)
+The [Assistant](../features/assistant.md), [Inbox](../features/inbox.md), [project collaboration](../features/project-collaboration.md),
+[project templates](../features/project-templates.md), and [Settings and account](../features/settings-and-account.md)
 guides document those feature APIs.
 
 Other registered project routes include phase and task reordering, milestones,
@@ -229,10 +229,10 @@ planning plus the linked feature guides. Check the route modules and
 is the source for the generated Postman collection and should describe every
 public route.
 
-The root [README](../README.md) explains local setup and includes instructions
+The root [README](../../README.md) explains local setup and includes instructions
 for generating and importing the Postman collection. The full request
 validation rules live in
-[`project.validation.ts`](../apps/api/src/modules/projects/project.validation.ts)
-and [`planning.validation.ts`](../apps/api/src/modules/planning/planning.validation.ts).
+[`project.validation.ts`](../../apps/api/src/modules/projects/project.validation.ts)
+and [`planning.validation.ts`](../../apps/api/src/modules/planning/planning.validation.ts).
 The route handlers are registered in `apps/api/src/modules/projects/project.routes.ts`
 and `apps/api/src/modules/planning/planning.routes.ts`.

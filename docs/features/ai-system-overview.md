@@ -120,9 +120,9 @@ The API uses the server-side `GEMINI_API_KEY`; it is not sent to clients or incl
 
 ## Follow the details
 
-- [AI features and development](ai-development.md): request examples, configuration, limits and project transformation lifecycle.
-- [AI data pipeline](ai-data-pipeline.md): context construction, provider boundary and validation stages.
-- [AI agent data flow](ai-agent-data-flow.md): proposal lifecycle, persistence, confirmation and errors.
-- [AI behavior and prompts](ai-agent-behavior-and-prompts.md): prompt rules, target resolution and operation policy.
-- [Assistant](assistant.md): conversations, streaming and Assistant tools/proposals.
-- [API reference](api-reference.md): shared authentication and HTTP response conventions.
+- [AI features and development](./ai-development.md): request examples, configuration, limits and project transformation lifecycle.
+- [AI data pipeline](./ai-data-pipeline.md): context construction, provider boundary and validation stages.
+- [AI agent data flow](./ai-agent-data-flow.md): proposal lifecycle, persistence, confirmation and errors.
+- [AI behavior and prompts](./ai-agent-behavior-and-prompts.md): prompt rules, target resolution and operation policy.
+- [Assistant](./assistant.md): conversations, streaming and Assistant tools/proposals.
+- [API reference](../api/api-reference.md): shared authentication and HTTP response conventions.

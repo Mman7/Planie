@@ -23,7 +23,7 @@ The copy starts with fresh project, phase, and task IDs. The project starts in `
 
 ## API and persistence
 
-All routes require the signed-in user's Better Auth session. Responses use the [standard API response envelope](api-reference.md#response-format).
+All routes require the signed-in user's Better Auth session. Responses use the [standard API response envelope](../api/api-reference.md#response-format).
 
 | Method and route                   | Request and result                                                                                                                |
 | ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
@@ -34,7 +34,7 @@ All routes require the signed-in user's Better Auth session. Responses use the [
 
 Names are trimmed and must be 1–200 characters. An unavailable source project returns `PROJECT_NOT_FOUND`. A missing or inaccessible template returns `TEMPLATE_NOT_FOUND`. The same template error is used when attempting to delete a built-in starter.
 
-Built-in plans are defined in [starter-templates.ts](../apps/api/src/modules/templates/starter-templates.ts). Saved plans use the same validated JSON shape and are stored in `project_templates`. The [template repository](../apps/api/src/modules/templates/template.repository.ts) creates the project and its plan in one D1 batch.
+Built-in plans are defined in [starter-templates.ts](../../apps/api/src/modules/templates/starter-templates.ts). Saved plans use the same validated JSON shape and are stored in `project_templates`. The [template repository](../../apps/api/src/modules/templates/template.repository.ts) creates the project and its plan in one D1 batch.
 
 Run the D1-backed copy and privacy test from the repository root.
 

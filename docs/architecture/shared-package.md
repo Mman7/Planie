@@ -30,6 +30,6 @@ Date-only values use `YYYY-MM-DD` and are validated as real calendar dates (for 
 
 ## Source
 
-- [Package exports](../packages/shared/src/index.ts)
-- [Progress and status rules](../packages/shared/src/domain/)
-- [Event stream parser](../packages/shared/src/event-stream.ts)
+- [Package exports](../../packages/shared/src/index.ts)
+- [Progress and status rules](../../packages/shared/src/domain)
+- [Event stream parser](../../packages/shared/src/event-stream.ts)

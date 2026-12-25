@@ -24,13 +24,13 @@ Assistant validates the resulting dependency graph for a proposed change. When a
 2. Tasks are processed in dependency order. If a direct prerequisite has a later known due date, the task starts on that date. A prerequisite without a due date does not shift the task.
 3. The engine computes the due date and the API validates the range. Other tasks keep their supplied dates, and phase dates are independent of task calculations.
 
-Calculated dates appear in the proposed changes. The normal [Assistant confirmation flow](assistant.md#proposal-lifecycle) applies before persisting them.
+Calculated dates appear in the proposed changes. The normal [Assistant confirmation flow](./assistant.md#proposal-lifecycle) applies before persisting them.
 
 ## Source and verification
 
-- [Dependency helpers](../packages/scheduling-engine/src/task-dependencies.ts) define graph validation, ordering, and blocker detection.
-- [Working time calculation](../packages/scheduling-engine/src/working-time.ts) defines weekday capacity and date handling.
-- [Assistant scheduling](../apps/api/src/modules/assistant/assistant.schedule.ts) defines the defaults, prerequisite date adjustment, and proposal errors.
+- [Dependency helpers](../../packages/scheduling-engine/src/task-dependencies.ts) define graph validation, ordering, and blocker detection.
+- [Working time calculation](../../packages/scheduling-engine/src/working-time.ts) defines weekday capacity and date handling.
+- [Assistant scheduling](../../apps/api/src/modules/assistant/assistant.schedule.ts) defines the defaults, prerequisite date adjustment, and proposal errors.
 
 Run the domain and Assistant tests from the repository root.
 

@@ -16,7 +16,7 @@ Open **Settings** (`/settings`) to edit your profile and planner preferences, ch
 
 The browser stores validated preferences under `planie.preferences.v1.<userId>`. A different browser profile or cleared storage starts with defaults. The same browser keeps separate preferences for each signed-in account. Defaults include Monday–Friday working days from `09:00` to `17:00`, the browser's detected time zone, due reminders on the due date and one day before, and a Monday summary at `09:00`.
 
-See [Scheduling engine](scheduling-engine.md#working-time-and-due-dates) for date calculation and [Inbox](inbox.md#reminder-delivery) for notification delivery. The [AI development guide](ai-development.md#configure-gemini) covers server-side Gemini configuration.
+See [Scheduling engine](./scheduling-engine.md#working-time-and-due-dates) for date calculation and [Inbox](./inbox.md#reminder-delivery) for notification delivery. The [AI development guide](./ai-development.md#configure-gemini) covers server-side Gemini configuration.
 
 ## Password and sessions
 
@@ -24,16 +24,16 @@ In **Account**, open the password dialog and enter your current password and the
 
 ## Delete your account
 
-1. Transfer any project you own that has other members, including archived projects. See [Project collaboration](project-collaboration.md#change-access-or-transfer-ownership).
+1. Transfer any project you own that has other members, including archived projects. See [Project collaboration](./project-collaboration.md#change-access-or-transfer-ownership).
 2. Open **Account → Delete account**, enter your current password, type `DELETE`, and confirm **Permanently delete account**.
 3. After deletion succeeds, the app returns you to login. Account deletion removes personal projects. Projects owned by other users remain in place and your task assignments in them are cleared.
 
-`DELETE /api/account` requires the signed-in session and a JSON body with `password` and `confirmation: "DELETE"`. It returns `{ "deleted": true }` in the [standard API response envelope](api-reference.md#response-format). An incorrect current password returns `400` with `INVALID_PASSWORD`. A shared project still owned by the caller returns `409` with `TRANSFER_PROJECTS_FIRST`.
+`DELETE /api/account` requires the signed-in session and a JSON body with `password` and `confirmation: "DELETE"`. It returns `{ "deleted": true }` in the [standard API response envelope](../api/api-reference.md#response-format). An incorrect current password returns `400` with `INVALID_PASSWORD`. A shared project still owned by the caller returns `409` with `TRANSFER_PROJECTS_FIRST`.
 
 ## Source and verification
 
-- The [settings store](../apps/web/src/lib/settings/settings.store.ts) tracks saved and draft values. The [device settings repository](../apps/web/src/lib/settings/settings.repository.ts) merges local preferences with the signed-in profile and validates saved edits.
-- The [account service](../apps/api/src/modules/auth/account.service.ts) verifies the password. The [account repository](../apps/api/src/modules/auth/account.repository.ts) checks for remaining shared ownership and clears task assignments as part of the deletion batch.
+- The [settings store](../../apps/web/src/lib/settings/settings.store.ts) tracks saved and draft values. The [device settings repository](../../apps/web/src/lib/settings/settings.repository.ts) merges local preferences with the signed-in profile and validates saved edits.
+- The [account service](../../apps/api/src/modules/auth/account.service.ts) verifies the password. The [account repository](../../apps/api/src/modules/auth/account.repository.ts) checks for remaining shared ownership and clears task assignments as part of the deletion batch.
 
 Run the account deletion and per-account preference checks from the repository root.
 

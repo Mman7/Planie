@@ -3,12 +3,12 @@
 The Planie Mobile app lives in `apps/mobile`. It is an Expo Router and React Native
 client of the existing Hono API; it shares API data and domain types with the web
 app, but has its own navigation, native session storage, and UI components. Start
-the app with the [mobile setup guide](development/MOBILE_SETUP.md).
+the app with the [mobile setup guide](../development/MOBILE_SETUP.md).
 
 ## Navigation and startup
 
 `app/` contains route files and layouts. The root layout in
-[`_layout.tsx`](../apps/mobile/app/_layout.tsx) installs providers, checks the
+[`_layout.tsx`](../../apps/mobile/app/_layout.tsx) installs providers, checks the
 Better Auth session, and protects authenticated routes. A session that is still
 loading or cannot be checked is shown as a blocking state; it does not expose the
 authenticated tabs. The tab layout groups Dashboard, Projects, Inbox, Assistant,
@@ -47,8 +47,8 @@ authenticated request helper obtains that cookie and attaches it to API calls;
 browser cookie credentials are deliberately not relied upon. Session state is
 rechecked on app foreground. When a session is rejected, private cached data is
 cleared before protected navigation is removed. See
-[`session.ts`](../apps/mobile/src/features/auth/services/session.ts) and
-[`authed.ts`](../apps/mobile/src/lib/api/authed.ts) for the implementation.
+[`session.ts`](../../apps/mobile/src/features/auth/services/session.ts) and
+[`authed.ts`](../../apps/mobile/src/lib/api/authed.ts) for the implementation.
 
 ## State and data ownership
 
@@ -81,8 +81,8 @@ utilities.
    authoritative for permissions and business validation.
 
 The API endpoints and shared response behavior are documented in the
-[API reference](api-reference.md). For local device networking and native
-authentication setup, use the [mobile setup guide](development/MOBILE_SETUP.md).
+[API reference](../api/api-reference.md). For local device networking and native
+authentication setup, use the [mobile setup guide](../development/MOBILE_SETUP.md).
 
 ## Verification
 

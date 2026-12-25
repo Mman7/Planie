@@ -148,10 +148,10 @@ Remaining P1 gaps:
 
 Architecture references:
 
-- [Planie AI Agent Data Flow](../ai-agent-data-flow.md)
-- [Planie AI Behavior and Prompt Architecture](../ai-agent-behavior-and-prompts.md)
-- [AI Data Pipeline](../ai-data-pipeline.md)
-- [Planie Assistant](../assistant.md)
+- [Planie AI Agent Data Flow](../features/ai-agent-data-flow.md)
+- [Planie AI Behavior and Prompt Architecture](../features/ai-agent-behavior-and-prompts.md)
+- [AI Data Pipeline](../features/ai-data-pipeline.md)
+- [Planie Assistant](../features/assistant.md)
 
 The remaining BEHAVIOR-005 through BEHAVIOR-010 items remain the implementation checklist for broader gaps. The recommended prompt, split replacement safety and shared proposal contract work (BEHAVIOR-011 through BEHAVIOR-013) is implemented. No parent-child task relationship or database field is supported or needed.
 

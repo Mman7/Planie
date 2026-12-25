@@ -17,7 +17,7 @@ Assessment on 2026-12-01. Release remains gated on verifying the production dest
 | AUTH-02         | P2 Authorization       | HTTP security tests                                           | Incomplete route-level ownership isolation regression matrix.                                                                                                            | Run real-session two-user checks for reads, writes, dependency scope and proposal IDs. Verify project and task state remain consistent.                                                                | Required two-user matrix implemented and exercised locally.                                        |
 | AUTH-03         | P2 Security operations | Auth, response headers, release config                        | Live browser cookie and auth abuse settings are unverified.                                                                                                              | Verify login/logout and cross-origin rules over staging HTTPS, cookie attributes, login throttling and debug configuration.                                                                            | Release operator                                                                                   |
 
-[Cloudflare environment](CLOUDFLARE_ENVIRONMENT_AUDIT.md) · [Database integrity](DATABASE_INTEGRITY_AUDIT.md) · [AI cost and security](AI_COST_SECURITY_AUDIT.md) · [Authorization and IDOR](AUTHORIZATION_IDOR_AUDIT.md)
+[Cloudflare environment](./CLOUDFLARE_ENVIRONMENT_AUDIT.md) · [Database integrity](./DATABASE_INTEGRITY_AUDIT.md) · [AI cost and security](./AI_COST_SECURITY_AUDIT.md) · [Authorization and IDOR](./AUTHORIZATION_IDOR_AUDIT.md)
 
 ## Verification
 

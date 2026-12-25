@@ -78,6 +78,6 @@ Gemini responses, it uses the ordinary JSON response path instead.
 
 ## Source
 
-- [Event stream implementation](../packages/shared/src/event-stream.ts)
-- [Assistant stream consumer](../apps/web/src/components/planner/assistant/assistant-stream.ts)
-- [Gemini stream consumer](../apps/api/src/modules/ai/providers/gemini/gemini.provider.ts)
+- [Event stream implementation](../../packages/shared/src/event-stream.ts)
+- [Assistant stream consumer](../../apps/web/src/components/planner/assistant/assistant-stream.ts)
+- [Gemini stream consumer](../../apps/api/src/modules/ai/providers/gemini/gemini.provider.ts)

@@ -18,7 +18,7 @@ Feature-specific rules still apply. For example, editing or deleting a task comm
 
 1. In **Project members**, choose **Editor** or **Viewer** and select **Generate invitation link**.
 2. Share the generated `/invite/<token>` link with the recipient. The link is single-use, expires after seven days, and can be used by the first eligible signed-in recipient who accepts it.
-3. The recipient opens the link and selects **Accept invitation**. Planie opens the project with the granted role. The project owner receives an [Inbox notification](inbox.md).
+3. The recipient opens the link and selects **Accept invitation**. Planie opens the project with the granted role. The project owner receives an [Inbox notification](./inbox.md).
 
 Select **Revoke link** to invalidate the unused link displayed in the panel. To withdraw access after acceptance, remove the member. An invitation returns `INVITATION_UNAVAILABLE` if it is invalid, expired, used, or revoked, or if the project is archived or the recipient already has access.
 
@@ -27,11 +27,11 @@ Select **Revoke link** to invalidate the unused link displayed in the panel. To 
 - Changing a member's role takes effect when the update succeeds.
 - Removing a member revokes project access and clears their task assignments in that project. The tasks remain in the project.
 - To transfer ownership, choose an existing member and confirm **Transfer ownership**. The recipient becomes the owner, the previous owner becomes an editor, and the project's existing invitation links are invalidated.
-- Account deletion requires transferring any project you own that has other members, including archived projects. See [Settings and account](settings-and-account.md#delete-your-account).
+- Account deletion requires transferring any project you own that has other members, including archived projects. See [Settings and account](./settings-and-account.md#delete-your-account).
 
 ## API
 
-All routes require the signed-in user's Better Auth session and use the [standard API response envelope](api-reference.md#response-format). Here `:memberId` is the member's user ID.
+All routes require the signed-in user's Better Auth session and use the [standard API response envelope](../api/api-reference.md#response-format). Here `:memberId` is the member's user ID.
 
 | Method and route                                           | Request and result                                                                                       |
 | ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
@@ -43,7 +43,7 @@ All routes require the signed-in user's Better Auth session and use the [standar
 | `DELETE /api/projects/:projectId/members/:memberId`        | Removes the member and returns their `id`.                                                               |
 | `POST /api/projects/:projectId/members/:memberId/transfer` | Transfers ownership and returns the project's `id`.                                                      |
 
-The owner's user ID is stored on `projects.owner_id`. `project_members` grants editor or viewer access, and `project_invitations` records link roles, expiry, and redemption. The API checks project access on reads and rechecks authorization in write conditions. The [collaboration module](../apps/api/src/modules/collaboration) implements invitation redemption, membership changes, and ownership transfer.
+The owner's user ID is stored on `projects.owner_id`. `project_members` grants editor or viewer access, and `project_invitations` records link roles, expiry, and redemption. The API checks project access on reads and rechecks authorization in write conditions. The [collaboration module](../../apps/api/src/modules/collaboration) implements invitation redemption, membership changes, and ownership transfer.
 
 Run the D1-backed role and invitation test from the repository root.
 

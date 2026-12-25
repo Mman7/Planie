@@ -2,7 +2,7 @@
 
 This document describes how Planie moves data through the AI Project Management Agent. It covers both Project Transformation and Planie Assistant.
 
-For a feature-by-feature map from Web and Mobile actions through API routes and back to client application, see the [AI system overview](ai-system-overview.md).
+For a feature-by-feature map from Web and Mobile actions through API routes and back to client application, see the [AI system overview](./ai-system-overview.md).
 
 The AI model proposes changes. The backend authenticates requests, authorizes project access, loads authoritative D1 data, validates model output, stores proposals, and applies only explicitly confirmed changes.
 
@@ -229,11 +229,11 @@ Current and target structured error families include:
 
 ## Related documents
 
-- [AI Features and Development Guide](ai-development.md)
-- [AI Data Pipeline](ai-data-pipeline.md)
-- [Planie Assistant](assistant.md)
-- [AI Behavior and Prompt Architecture](ai-agent-behavior-and-prompts.md)
+- [AI Features and Development Guide](./ai-development.md)
+- [AI Data Pipeline](./ai-data-pipeline.md)
+- [Planie Assistant](./assistant.md)
+- [AI Behavior and Prompt Architecture](./ai-agent-behavior-and-prompts.md)
 
 # AI Agent Data Flow
 
-For the complete frontend entry points and all AI request paths, see the [AI system overview](ai-system-overview.md).
+For the complete frontend entry points and all AI request paths, see the [AI system overview](./ai-system-overview.md).

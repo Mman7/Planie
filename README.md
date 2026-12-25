@@ -94,7 +94,7 @@ API health check: <http://localhost:8787/api/health>
 
 The Android and iOS app in `apps/mobile` uses Expo, React Native, TypeScript, Expo Router and NativeWind. It connects to the existing Hono API and uses Better Auth for email and password sessions.
 
-Run `pnpm dev:mobile` from the repository root to start Metro. See the [mobile setup guide](docs/development/MOBILE_SETUP.md) for installation, development builds, device networking and verification.
+Run `pnpm dev:mobile` from the repository root to start Metro. See the [mobile setup guide](./docs/development/MOBILE_SETUP.md) for installation, development builds, device networking and verification.
 
 ## Common Commands
 
@@ -149,36 +149,18 @@ use `$env:API_URL="http://localhost:8787"` before running the command.
 ```text
 apps/web              Next.js frontend
 apps/api              Cloudflare Workers + Hono API
+apps/mobile           Expo and React Native app
 packages/database     Drizzle schema and D1 migrations
 packages/shared       Shared types and schemas
 packages/ai           AI capabilities
 packages/scheduling-engine
                       Project scheduling engine
-docs                  Architecture, design, and technology docs
+docs                  Guides grouped by category
 ```
 
 ## Documentation
 
-- [AI system overview](docs/ai-system-overview.md) — end-to-end frontend, API, provider, proposal, and apply flow for each AI feature.
-- [AI agent data flow](docs/ai-agent-data-flow.md) — request, proposal, client review, confirmation, and persistence flow.
-- [AI behavior and prompts](docs/ai-agent-behavior-and-prompts.md) — operation rules, recommended prompts, target resolution, and validation.
-
-- [API reference](docs/api-reference.md) — routes, authentication, response format, and request examples.
-- [AI features and development](docs/ai-development.md) — AI project transformations and playground.
-- [AI data pipeline](docs/ai-data-pipeline.md) — how AI context is prepared, bounded, validated, and applied.
-- [Assistant](docs/assistant.md) — conversations, tools, and confirmation workflows.
-- [Inbox](docs/inbox.md) — notifications, reminder delivery, and dashboard activity.
-- [Project collaboration](docs/project-collaboration.md) — access roles, invitations, and ownership transfer.
-- [Project templates](docs/project-templates.md) — built-in starters, saved templates, and project copies.
-- [Scheduling engine](docs/scheduling-engine.md) — dependencies, working time, and Assistant schedule calculations.
-- [Shared event stream reader](docs/event-stream.md) — SSE framing, streaming behavior, and consumer responsibilities.
-- [Settings and account](docs/settings-and-account.md) — browser preferences, sessions, and account deletion.
-- [Architecture rules](docs/architecture-rules.md) — package boundaries and code organization.
-- [File architecture](docs/file-architectures.md) — responsibilities by folder and module.
-- [Design brief](docs/design.md) — product UI direction and screen requirements.
-- [Tech stack](docs/techstack.md) — technology choices and architecture principles.
-- [Project audit](docs/audit/PROJECT_AUDIT_TODO.md) — findings, verification, and follow-up tasks.
-- [Production readiness tracker](docs/audit/PRODUCTION_READINESS_TODO.md) — security and release checks.
+Browse the guides by category in the [documentation index](./docs/README.md): API, architecture, design, development, product features, and audits.
 
 ## Production Build and Deployment
 
@@ -196,6 +178,6 @@ pnpm --filter api deploy
 
 Before deploying, configure `BETTER_AUTH_SECRET` and `GEMINI_API_KEY` as Worker secrets. Set `BETTER_AUTH_URL` to the public API URL, `CORS_ORIGIN` to the exact web app origin, and `NEXT_PUBLIC_API_URL` at frontend build time. For local web development on an alternate port, update `CORS_ORIGIN` to match before starting the API.
 
-Verify the production account and D1 binding UUID using the release configuration, then apply pending migrations before releasing the updated Worker. Migration `0015` installs a per-account AI budget table and dependency write guards. Migration `0016` adds a daily AI allowance and detaches notifications from deleted tasks. Migration `0017` tracks the project associated with an Assistant title so revoked users cannot retrieve it. Existing title records with unknown project context are retained and show a restricted placeholder until renamed. Review the [release checks](docs/audit/CLOUDFLARE_ENVIRONMENT_AUDIT.md) on a representative isolated database copy.
+Verify the production account and D1 binding UUID using the release configuration, then apply pending migrations before releasing the updated Worker. Migration `0015` installs a per-account AI budget table and dependency write guards. Migration `0016` adds a daily AI allowance and detaches notifications from deleted tasks. Migration `0017` tracks the project associated with an Assistant title so revoked users cannot retrieve it. Existing title records with unknown project context are retained and show a restricted placeholder until renamed. Review the [release checks](./docs/audit/CLOUDFLARE_ENVIRONMENT_AUDIT.md) on a representative isolated database copy.
 
 Release the API before the updated frontend so the combined project plan endpoint is available. After release, check `/api/health` and confirm that a signed-in user can open a project from the configured web origin.

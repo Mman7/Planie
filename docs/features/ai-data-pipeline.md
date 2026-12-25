@@ -2,9 +2,9 @@
 
 This document describes how Planie prepares application data for AI features. It covers the shared path from an authenticated request to bounded model context, structured output validation, and a reviewable project proposal.
 
-For the complete frontend entry points and feature-by-feature request paths, start with the [AI system overview](ai-system-overview.md).
+For the complete frontend entry points and feature-by-feature request paths, start with the [AI system overview](./ai-system-overview.md).
 
-The pipeline is used by project transformation and Planie Assistant. It is described from a data perspective in [AI Agent Data Flow](ai-agent-data-flow.md) and from a behavior/prompt perspective in [AI Behavior and Prompt Architecture](ai-agent-behavior-and-prompts.md). The AI Playground is different: it accepts caller-provided prompt settings and does not load or write project data.
+The pipeline is used by project transformation and Planie Assistant. It is described from a data perspective in [AI Agent Data Flow](./ai-agent-data-flow.md) and from a behavior/prompt perspective in [AI Behavior and Prompt Architecture](./ai-agent-behavior-and-prompts.md). The AI Playground is different: it accepts caller-provided prompt settings and does not load or write project data.
 
 ## Pipeline overview
 
@@ -111,8 +111,8 @@ The main implementation areas are:
 - `apps/api/src/modules/assistant/assistant.schedule.ts` for scheduling integration
 - `packages/scheduling-engine/` for dependency and working-time calculations
 
-Feature-specific API details remain in [AI Features and Development Guide](ai-development.md) and [Planie Assistant](assistant.md).
+Feature-specific API details remain in [AI Features and Development Guide](./ai-development.md) and [Planie Assistant](./assistant.md).
 
 # AI Data Pipeline
 
-For the full feature-by-feature frontend and backend request map, start with the [AI system overview](ai-system-overview.md).
+For the full feature-by-feature frontend and backend request map, start with the [AI system overview](./ai-system-overview.md).

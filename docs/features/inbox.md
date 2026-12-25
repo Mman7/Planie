@@ -33,7 +33,7 @@ The database deduplicates reminders per user. A due date reminder is keyed by ta
 
 ## API
 
-All four endpoints use the signed-in user's Better Auth session and the [standard API response envelope](api-reference.md#response-format). Inbox items are private to their recipient. Project-linked items and Dashboard activity are filtered by current project access. Marking a missing, foreign, or no-longer-visible item as read returns `404` with `INBOX_ITEM_NOT_FOUND`.
+All four endpoints use the signed-in user's Better Auth session and the [standard API response envelope](../api/api-reference.md#response-format). Inbox items are private to their recipient. Project-linked items and Dashboard activity are filtered by current project access. Marking a missing, foreign, or no-longer-visible item as read returns `404` with `INBOX_ITEM_NOT_FOUND`.
 
 | Method and route            | Response data                                                                                                                                                               |
 | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -60,9 +60,9 @@ Omit `since` on the first check. `reminderDaysBefore` accepts integers from `0` 
 
 ## Implementation and verification
 
-- The [Inbox API module](../apps/api/src/modules/inbox) validates the session and reminder options, computes reminder dates, and reads and writes D1 with Drizzle.
-- [Migration 0012](../packages/database/drizzle/migrations/0012_sour_the_hunter.sql) creates `inbox_items` and `project_activity`. Its triggers generate assignment, comment, and invitation items on writes. Separate triggers log task, phase, and milestone additions, deletions, and selected updates, plus changes to a project's name, status, or owner.
-- The [Inbox view](../apps/web/src/components/planner/inbox/InboxView.tsx), [sync hook](../apps/web/src/hooks/inbox/useInboxSync.ts), and [browser API client](../apps/web/src/lib/inbox.ts) handle rendering, refresh, and the local last-check time.
+- The [Inbox API module](../../apps/api/src/modules/inbox) validates the session and reminder options, computes reminder dates, and reads and writes D1 with Drizzle.
+- [Migration 0012](../../packages/database/drizzle/migrations/0012_sour_the_hunter.sql) creates `inbox_items` and `project_activity`. Its triggers generate assignment, comment, and invitation items on writes. Separate triggers log task, phase, and milestone additions, deletions, and selected updates, plus changes to a project's name, status, or owner.
+- The [Inbox view](../../apps/web/src/components/planner/inbox/InboxView.tsx), [sync hook](../../apps/web/src/hooks/inbox/useInboxSync.ts), and [browser API client](../../apps/web/src/lib/inbox.ts) handle rendering, refresh, and the local last-check time.
 
 Apply local migrations using `pnpm db:migrate:local` before trying the feature. The D1-backed Inbox test covers catch-up, deduplication, read ownership, and a project activity trigger. Run it from the repository root.
 
